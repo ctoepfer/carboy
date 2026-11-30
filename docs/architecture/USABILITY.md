@@ -292,7 +292,7 @@ not carried over.
 A design proposal for the Library, Editor, and change review, with proposed
 design tokens, a throwaway prototype, and a task-based usability checklist for
 Linux, macOS, and Windows, is in [UI_DESIGN.md](../product/UI_DESIGN.md)
-(**Proposed**, 2026-11-07; open decisions UD1–UD10). It applies the rules on
+(**Proposed**, 2026-11-07; open decisions UD1–UD13). It applies the rules on
 this page; it doesn't change them.
 
 | Feature | Phase | Status | Accessibility / localization notes |
@@ -305,6 +305,8 @@ this page; it doesn't change them.
 | Ingredient search and catalog | 3–4 | Planned | APG combobox; localized catalog names when licensed |
 | Process list (stages and steps) | 4 | Planned | APG tree; reorder by keyboard and menu |
 | Process graph | 5 | Spike (two candidates) | Non-drag move, no delete in graph, list equivalent |
+| Edit where it's shown: recipe values open their editor in place ([UI_DESIGN §3.7](../product/UI_DESIGN.md#37-edit-where-its-shown)) | 4 | Proposed (UD11, UD12) | A native button per value; the same field in the list or inspector; slider always paired with a number field |
+| Process temperature timeline, editable ([UI_DESIGN §3.8](../product/UI_DESIGN.md#38-process-temperature-timeline)) | 4; dragging 5 (UD13) | Proposed | Table equivalent; groups named, not colour only; non-drag editing first |
 | Command palette and shortcut reference | 4 | Planned | Every command by localized name; shortcuts remappable, single-key shortcuts can be turned off |
 | Preferences: language, units per dimension, theme, motion, density, shortcuts | 3–4 | Planned (Phase 3 "preferences stored separately") | Stored apart from recipes; never in hashes |
 | Validation messages and import review | 4 | Planned | Error summary with links to fields; codes rendered per locale |
