@@ -1,0 +1,46 @@
+/*
+ * Graph roles for the timeline prototype. Throwaway, like the prototype.
+ *
+ * Every role is an alias of a semantic token in ../ui-prototype/tokens.css,
+ * so the light, dark, and increased-contrast themes there cover these roles
+ * without new colour values (ADR 0008: themes are data-only tokens). A theme
+ * pack would set the same names. Shape and text carry every state as well as
+ * colour (U4): selection is a heavier line and a double ring, a pending change
+ * is dashed and labelled, a gap is a dashed box with words.
+ *
+ * Estimated beverage colour is recipe data, not a theme role, and isn't in
+ * this slice.
+ */
+:root {
+  --graph-grid: var(--border);
+  --graph-axis: var(--border-strong);
+  --graph-label: var(--text-muted);
+  --graph-line: var(--text);
+  --graph-line-width: 3px;
+  --graph-line-width-selected: 6px;
+  --graph-point-fill: var(--surface);
+  --graph-point-stroke: var(--text);
+  --graph-point-radius: 7px;
+  --graph-hit-size: 28px;            /* every pointer target >= 24px (WCAG 2.5.8) */
+  --graph-selected: var(--accent);
+  --graph-selected-bg: var(--selected);
+  --graph-pending: var(--info);
+  --graph-pending-dash: 7 5;
+  --graph-gap: var(--warning);
+  --graph-gap-bg: var(--warning-bg);
+  --graph-addition: var(--link);
+  --graph-addition-fill: var(--info-bg);
+  --graph-scale-break: var(--text-muted);
+  --graph-plot-bg: var(--surface-sunken);
+}
+
+/* Windows contrast themes: system colours, shapes unchanged. */
+@media (forced-colors: active) {
+  :root {
+    --graph-grid: GrayText; --graph-axis: CanvasText; --graph-label: CanvasText;
+    --graph-line: CanvasText; --graph-point-fill: Canvas; --graph-point-stroke: CanvasText;
+    --graph-selected: Highlight; --graph-selected-bg: Canvas; --graph-pending: LinkText;
+    --graph-gap: CanvasText; --graph-gap-bg: Canvas; --graph-addition: LinkText;
+    --graph-addition-fill: Canvas; --graph-scale-break: CanvasText; --graph-plot-bg: Canvas;
+  }
+}

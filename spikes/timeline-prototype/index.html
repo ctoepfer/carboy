@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title></title>
+  <!-- Shared semantic tokens from the T12–T14 prototype, linked read-only (not copied or changed). -->
+  <link rel="stylesheet" href="../ui-prototype/tokens.css">
+  <link rel="stylesheet" href="graph-tokens.css">
+  <link rel="stylesheet" href="app.css">
+  <script src="messages.js" defer></script>
+  <script src="data.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main" data-msg="skip"></a>
+  <header>
+  <p class="proto-banner"><span class="badge badge-sim" data-msg="sim.badge"></span> <span data-msg="proto.banner"></span></p>
+  <div class="topbar">
+    <div class="title-block">
+      <h1 id="recipe-title" tabindex="-1"></h1>
+      <p class="muted" id="recipe-sub"></p>
+    </div>
+    <div class="actions">
+      <button type="button" class="btn" id="btn-undo" aria-keyshortcuts="Control+Z"></button>
+      <button type="button" class="btn" id="btn-redo" aria-keyshortcuts="Control+Shift+Z"></button>
+    </div>
+    <details class="proto-controls">
+      <summary data-msg="proto.controls"></summary>
+      <label><span data-msg="pref.theme"></span>
+        <select id="pref-theme">
+          <option value="system" data-msg="pref.theme.system"></option>
+          <option value="light" data-msg="pref.theme.light"></option>
+          <option value="dark" data-msg="pref.theme.dark"></option>
+          <option value="contrast" data-msg="pref.theme.contrast"></option>
+        </select></label>
+      <label><span data-msg="pref.locale"></span>
+        <select id="pref-locale">
+          <option value="en" data-msg="pref.locale.en"></option>
+          <option value="en-XA" data-msg="pref.locale.long"></option>
+          <option value="en-XB" data-msg="pref.locale.rtl"></option>
+        </select></label>
+      <button type="button" class="btn" id="btn-reset" data-msg="proto.reset"></button>
+    </details>
+  </div>
+  </header>
+  <div class="layout">
+    <main id="main" tabindex="-1">
+      <section aria-labelledby="overview-h" class="panel">
+        <h2 id="overview-h" data-msg="overview.title"></h2>
+        <p class="hint" data-msg="overview.hint"></p>
+        <ol id="overview" class="overview"></ol>
+      </section>
+      <section aria-labelledby="stage-h" class="panel">
+        <h2 id="stage-h" tabindex="-1"></h2>
+        <p class="hint" id="stage-hint"></p>
+        <div id="chart-wrap" class="chart-wrap"></div>
+        <p class="hint" id="chart-help"></p>
+        <h3 id="steps-h" data-msg="table.steps.title"></h3>
+        <div class="table-wrap"><table id="steps-table" aria-labelledby="steps-h"></table></div>
+        <h3 id="adds-h" data-msg="table.adds.title"></h3>
+        <div class="table-wrap"><table id="adds-table" aria-labelledby="adds-h"></table></div>
+      </section>
+    </main>
+    <aside class="side" aria-labelledby="side-h">
+      <h2 id="side-h" class="sr-only" data-msg="side.title"></h2>
+      <section id="pending" class="panel pending" aria-labelledby="pending-h" hidden></section>
+      <section id="inspector" class="panel" aria-labelledby="insp-h"></section>
+      <section id="stats" class="panel" aria-labelledby="stats-h"></section>
+    </aside>
+  </div>
+  <footer><p id="status" class="statusbar" role="status" aria-live="polite"></p></footer>
+</body>
+</html>
