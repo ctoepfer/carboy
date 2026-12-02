@@ -128,7 +128,21 @@ points instead, as (OG − FG) ÷ (OG − 1). The two are not the same: for one
 stated figure, the °P form gives an FG 0.2 to 1.2 points lower than the SG-point
 form between 8 and 20 °P (independent oracle: 12 °P at 75 % gives 1.01173 against
 1.01209; 20 °P at 70 % gives 1.02369 against 1.02489). FQ6 chose Holle's °P form.
-The basis is stated in the assumptions, not corrected for.
+
+**Only a confirmed °P basis feeds the estimate.** The property carries the
+optional qualifier `basis`, which is `plato` or `sg_points`; if it is absent,
+the basis is unknown (schema 0.4).
+
+| Stored attenuation | FG |
+|---|---|
+| `basis: "plato"` | Estimated |
+| No `basis`: a typed-in value, a supplier figure, an import | `missing-input`, pointing at `…/attenuation/basis` |
+| `basis: "sg_points"` | `formula-unavailable`. Lumina's SG-point form is parity only |
+| `provenance.confidence: "ambiguous"` | `invalid-input`, until resolved |
+
+This applies whatever the value's origin (manual, imported, declared or
+AI-proposed); the user confirms the basis. Nothing converts one basis into the
+other.
 
 **Assumptions (shown with every result).**
 
@@ -138,14 +152,15 @@ The basis is stated in the assumptions, not corrected for.
    source we have read quantifies that error.
 2. Gravities are sucrose-equivalent: apparent SG at 20/20 °C and °P from
    Plato's table.
-3. OE is the extract of the wort the culture ferments. If extract is added
+3. The attenuation's basis is confirmed as °P (`basis: "plato"`).
+4. OE is the extract of the wort the culture ferments. If extract is added
    after the hot side, the estimate is unavailable.
-4. One culture. With two or more, it is unavailable: there is no cited way
+5. One culture. With two or more, it is unavailable: there is no cited way
    to combine attenuations.
 
 **Supported inputs.** Beer only. OG as SG (1.00000 to 1.17874) or °P (0 to
 40). Attenuation from 0 to 1 (0 to 100 %) on the culture's `attenuation`
-property (schema 0.4). It is never defaulted: Lumina's 0.75 is not reproduced.
+property (schema 0.4), with `basis: "plato"`. It is never defaulted: Lumina's 0.75 is not reproduced.
 Above 100 % (possible with very attenuative or diastatic cultures) the
 apparent extract would fall below 0 °P, outside the table, so the result is
 `out-of-range`. Missing OG inputs, a missing culture, or a missing
@@ -185,7 +200,7 @@ not a sourced claim of accuracy. *Fixtures:* they pass. An independent oracle
 code with Recipe Core. It reproduces every expected value in
 `packages/recipe-core/test/fermentation.test.mjs`, and the exact-step cases (3.0, 2.4 and 6.0 °P)
 are table rows. Four deliberate mutations were each caught by those tests: a 0.75 default, the
-SG-point form, ignoring extract added after the hot side, and taking the first of several cultures.
+SG-point form, ignoring extract added after the hot side, and taking the first of several cultures. Unknown-basis, SG-point and ambiguous values are tested for manual, imported, declared (supplier) and AI-proposed origins.
 **Result: enabled as `fermentation.fg.apparent-attenuation` v1, labelled an estimate.**
 
 ## Beer

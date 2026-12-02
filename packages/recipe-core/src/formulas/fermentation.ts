@@ -25,26 +25,32 @@ export const FG_APPARENT_ATTENUATION: FormulaDefinition = {
   assumptions: [
     "Estimate, not a measurement: the culture's stated apparent attenuation is taken as this wort's apparent degree of fermentation. The real result depends on wort fermentability (mash, adjuncts), pitching, temperature, and fermentation health; no source quantifies that error",
     "Apparent attenuation, not real: the drop in hydrometer extract (alcohol present, uncorrected) divided by the original extract. A real degree of fermentation must not be entered here",
-    "Holle's definition is in °P (percent extract by mass). Suppliers seldom state how their attenuation figure was measured; if it was taken on SG points ((OG − FG) ÷ (OG − 1)), this form gives an FG about 0.2 to 1.2 points lower at 8 to 20 °P",
+    "The attenuation must be stated on the °P basis (basis \"plato\"), Holle's definition. A figure measured on SG points ((OG − FG) ÷ (OG − 1)) or of unknown basis is not used: suppliers seldom state their basis, and for the same figure the two differ by about 0.2 to 1.2 points of FG at 8 to 20 °P",
     "Gravities are sucrose-equivalent: apparent SG at 20/20 °C and °P from Plato's sucrose table (gravity.sg-plato)",
     "The original extract is that of the wort the culture ferments; extract added after the hot side is not included, so such recipes are not estimated",
     "Apparent attenuation from 0 to 1 only: an apparent extract below 0 °P (SG under 1.000, possible with very attenuative cultures) lies outside the table and is unavailable",
   ],
   inputs: [
     { name: "og", description: "Original gravity (original extract) of the fermenting wort", units: ["SG", "Plato"] },
-    { name: "attenuation", description: "The culture's stated apparent attenuation", units: ["fraction", "%"] },
+    { name: "attenuation", description: "The culture's stated apparent attenuation, with basis \"plato\" (confirmed °P basis); a value marked ambiguous is refused", units: ["fraction", "%"] },
   ],
   applicability: { beverages: ["beer"], notes: "Beer wort fermented by one culture with a stated apparent attenuation" },
   rounding: "AE exact (one product); FG half-even to 5 decimals (the table's precision), AE half-even to 2 decimals. From an SG, OE is taken unrounded by inverse interpolation",
   output: { name: "final gravity (estimate)", unit: "SG" },
-  limitation: "Requires a stated attenuation (never defaulted); 0 to 40 °P original extract; attenuation above 1 is out of range",
+  limitation: "Requires a stated attenuation on a confirmed °P basis (never defaulted or assumed); 0 to 40 °P original extract; attenuation above 1 is out of range",
 };
+
+/** An attenuation value as stored on the culture: a quantity with its basis qualifier and provenance. */
+export interface AttenuationInput extends Quantity {
+  readonly basis?: string;
+  readonly provenance?: { readonly confidence?: string };
+}
 
 /** FG estimate. Returns SG; `plato` holds the apparent extract in °P. */
 export function finalGravityFromAttenuation(
   beverage: Beverage,
   og: Quantity | undefined,
-  attenuation: Quantity | undefined,
+  attenuation: AttenuationInput | undefined,
 ): FormulaResult & { readonly plato?: Decimal } {
   const def = FG_APPARENT_ATTENUATION;
   const bad = checkBeverage(def, beverage);
@@ -57,6 +63,16 @@ export function finalGravityFromAttenuation(
   else if (!["fraction", "%"].includes(attenuation.unit) || validateQuantity(attenuation).length > 0) invalid.push("attenuation");
   const blocked = blockers(def, missing, invalid);
   if (blocked) return blocked;
+  // Only a confirmed °P-basis figure feeds the estimate: unknown stays unknown.
+  if (attenuation!.basis === undefined) {
+    return unavailable(def, "missing-input", ["attenuation.basis"], "the attenuation's basis is unknown; the estimate needs a figure confirmed as °P basis (basis \"plato\")");
+  }
+  if (attenuation!.basis !== "plato") {
+    return unavailable(def, "formula-unavailable", ["attenuation.basis"], `no enabled formula for an attenuation on basis "${attenuation!.basis}"; the estimate uses Holle's °P definition`);
+  }
+  if (attenuation!.provenance?.confidence === "ambiguous") {
+    return unavailable(def, "invalid-input", ["attenuation.provenance.confidence"], "the attenuation is marked ambiguous; resolve it before it feeds an estimate");
+  }
 
   const ogValue = Decimal.parse(og!.value);
   let oe: Decimal;

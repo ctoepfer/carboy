@@ -163,7 +163,7 @@ supplied by the author. Every entity argument (`ingredient`, `stage`,
 |---|---|---|
 | `add_ingredient` | `id`, `kind`, `name`, *`properties`*, *`catalog_ref`* | **No defaults are filled in.** Lumina inserts ppg 36, color 2 °L, efficiency 0.75, and alpha acid 10 % with a warning; Carboy leaves the property absent and the affected statistic reports "cannot compute" (C9). Properties the author supplies are recorded with the channel's origin |
 | `set_ingredient_name` | `ingredient`, `name` | |
-| `set_ingredient_property` | `ingredient`, `property`, `value` | `property` and its value type come from the ingredient property table (RECIPE_SCHEMA §7.2). A name not in the table for this `kind` is rejected (`unknown-property`; Q9 decided). Fields in `unmapped` can't be written by any command |
+| `set_ingredient_property` | `ingredient`, `property`, `value` | `property` and its value type come from the ingredient property table (RECIPE_SCHEMA §7.2). A name not in the table for this `kind` is rejected (`unknown-property`; Q9 decided). A row may define qualifiers that ride on `value` (schema 0.4: culture `attenuation` takes `basis`, `plato` or `sg_points`; omit it when unknown); any other extra member is `invalid-quantity`, a value outside the list `invalid-argument`. Fields in `unmapped` can't be written by any command |
 | `clear_ingredient_property` | `ingredient`, `property` | |
 | `set_ingredient_catalog_ref` / `clear_ingredient_catalog_ref` | `ingredient`, `catalog_ref` / `ingredient` | Changing the reference never changes properties. Refreshing properties from the catalog is a set of `set_ingredient_property` commands the user reviews |
 | `set_ingredient_requirements` / `clear_ingredient_requirements` | `ingredient`, `requirements` / `ingredient` | Schema 0.3. Whole list, absolute (RECIPE_SCHEMA §7.2). Changes no statistic |
@@ -444,6 +444,12 @@ content `schema_version` (RECIPE_SCHEMA §4) rather than having its own:
 - An applier rejects a proposal whose `schema_version` it doesn't support
   (`unsupported-version`). A proposal written for 1.2 is applied by a 1.3
   applier unchanged; by a 1.1 applier, never.
+- Write at X (2026-12-02): the applier checks the whole result against the
+  requested `schema_version` (default: the current one), not only each op's
+  MINOR. A result that uses anything newer, such as a 0.4 property row, is
+  rejected as `validation-failed` with issue `member-newer-than-schema`.
+  Content that already uses newer members can't be edited at an older
+  version until they are removed.
 - Stored proposals are migrated along with revisions on a MAJOR change, or
   marked stale-unmigratable and shown to the user as such.
 

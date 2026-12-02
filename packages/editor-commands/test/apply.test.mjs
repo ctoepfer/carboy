@@ -51,18 +51,48 @@ test("a recipe built from the empty template validates, calculates, and records 
   assert.ok(r.diff.statistics.some((s) => s.statistic === "og" && "unavailable" in s.before && "value" in s.after));
 });
 
-test("FQ6: a stated attenuation gives an FG estimate; the property row needs schema 0.4 (write at X)", () => {
+test("FQ6: attenuation entered by command; only a confirmed °P basis feeds the estimate", () => {
   const base = built().content;
-  const set = { op: "set_ingredient_property", ingredient: U(12), property: "attenuation", value: q("75", "%") };
-  const r = applyCommands(base, [set], editor);
-  assert.equal(r.status, "applied", JSON.stringify(r.diagnostics));
-  assert.deepEqual(r.content.ingredients[2].properties.attenuation, { value: "75", unit: "%", provenance: { origin: "manually_entered" } });
-  assert.deepEqual(r.derived.statistics.fg.provenance, { origin: "calculated", formula: { id: "fermentation.fg.apparent-attenuation", version: "1" } });
-  assert.deepEqual(r.diagnostics, []);
-  // Content using the 0.4 row can't be written at 0.3; the result is refused, not truncated.
-  const old = applyCommands(base, [set], { ...editor, schema_version: "0.3" });
-  assert.equal(old.status, "rejected");
-  assert.deepEqual(old.diagnostics.map((d) => [d.details.issue, d.path]), [["member-newer-than-schema", "/ingredients/2/properties/attenuation"]]);
+  const set = (value) => applyCommands(base, [{ op: "set_ingredient_property", ingredient: U(12), property: "attenuation", value }], editor);
+  // Typed in without a basis: stored, but the estimate stays unavailable and says what's missing.
+  const unknown = set(q("75", "%"));
+  assert.equal(unknown.status, "applied");
+  assert.deepEqual(unknown.content.ingredients[2].properties.attenuation, { value: "75", unit: "%", provenance: { origin: "manually_entered" } });
+  assert.deepEqual(unknown.diagnostics.map((d) => [d.code, d.path, d.details.inputs]), [["missing-input", "/statistics/fg", ["/ingredients/2/properties/attenuation/basis"]]]);
+  // SG-point basis: stored as stated, no formula for it.
+  const points = set({ ...q("75", "%"), basis: "sg_points" });
+  assert.deepEqual(points.diagnostics.map((d) => [d.code, d.details.reason, d.details.inputs]), [["unsupported-calculation", "formula-unavailable", ["/ingredients/2/properties/attenuation/basis"]]]);
+  // Confirmed °P basis: the estimate, with its formula's provenance.
+  const confirmed = set({ ...q("75", "%"), basis: "plato" });
+  assert.equal(confirmed.status, "applied", JSON.stringify(confirmed.diagnostics));
+  assert.deepEqual(confirmed.content.ingredients[2].properties.attenuation, { value: "75", unit: "%", basis: "plato", provenance: { origin: "manually_entered" } });
+  assert.deepEqual(confirmed.derived.statistics.fg.provenance, { origin: "calculated", formula: { id: "fermentation.fg.apparent-attenuation", version: "1" } });
+  assert.deepEqual(confirmed.diagnostics, []);
+  // The same through an AI proposal keeps its channel's provenance; it is still only a proposal result.
+  const proposed = applyCommands(base, [{ op: "set_ingredient_property", ingredient: U(12), property: "attenuation", value: { ...q("75", "%"), basis: "plato" } }], ai);
+  assert.equal(proposed.content.ingredients[2].properties.attenuation.provenance.origin, "ai_proposed");
+  // Qualifiers are typed and per row.
+  const one = (cmd) => codeOf(applyCommands(base, [cmd], editor))[0]?.[0];
+  assert.equal(one({ op: "set_ingredient_property", ingredient: U(12), property: "attenuation", value: { ...q("75", "%"), basis: "brix" } }), "invalid-argument");
+  assert.equal(one({ op: "set_ingredient_property", ingredient: U(11), property: "alpha_acid", value: { ...q("5", "%"), basis: "plato" } }), "invalid-quantity");
+});
+
+test("FQ6 compatibility: write at 0.3 refuses the 0.4 row; 0.3 content still edits at 0.3", () => {
+  const base = built().content;
+  const at03 = { ...editor, schema_version: "0.3" };
+  const add = applyCommands(base, [{ op: "set_ingredient_property", ingredient: U(12), property: "attenuation", value: { ...q("75", "%"), basis: "plato" } }], at03);
+  assert.equal(add.status, "rejected");
+  assert.deepEqual(add.diagnostics.map((d) => [d.code, d.details.issue, d.path]), [["validation-failed", "member-newer-than-schema", "/ingredients/2/properties/attenuation"]]);
+  // add_ingredient carrying the row is refused the same way.
+  const addIng = applyCommands(base, [{ op: "add_ingredient", id: U(13), kind: "culture", name: "Lager yeast", properties: { attenuation: q("0.8", "fraction") } }], at03);
+  assert.equal(addIng.status, "rejected");
+  // Ordinary edits of 0.3 content at 0.3 are unaffected.
+  const edit = applyCommands(base, [{ op: "set_addition_amount", addition: U(41), amount: q("30", "g") }, { op: "set_ingredient_property", ingredient: U(11), property: "alpha_acid", value: q("6", "%") }], at03);
+  assert.equal(edit.status, "applied", JSON.stringify(edit.diagnostics));
+  // Clearing the 0.4 property makes the content writable at 0.3 again.
+  const withAtt = applyCommands(base, [{ op: "set_ingredient_property", ingredient: U(12), property: "attenuation", value: q("0.8", "fraction") }], editor).content;
+  assert.equal(applyCommands(withAtt, [{ op: "clear_ingredient_property", ingredient: U(12), property: "attenuation" }], at03).status, "applied");
+  assert.equal(applyCommands(withAtt, [{ op: "set_name", name: "Renamed" }], at03).status, "rejected");
 });
 
 test("same commands, same base: byte-identical content (C3)", () => {

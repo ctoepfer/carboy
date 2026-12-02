@@ -1,7 +1,7 @@
 import { isObject } from "./provenance.js";
 import { toCalculatedStatistic, type CalculatedStatistic } from "./statistics.js";
 import { EXTRACT_MASS, MCU, OG_MASS_METHOD, extractMass, maltColorUnits, originalGravityMassMethod } from "./formulas/beer.js";
-import { FG_APPARENT_ATTENUATION, finalGravityFromAttenuation } from "./formulas/fermentation.js";
+import { FG_APPARENT_ATTENUATION, finalGravityFromAttenuation, type AttenuationInput } from "./formulas/fermentation.js";
 import { unavailable, type Beverage, type FormulaDefinition, type FormulaResult } from "./formulas/registry.js";
 import type { Quantity } from "./quantity.js";
 import type { Decimal } from "./decimal.js";
@@ -148,11 +148,15 @@ export function calculateStatistics(content: unknown): CalculatedStatistics {
       return unavailable(FG_APPARENT_ATTENUATION, "formula-unavailable", paths, "more than one culture; no cited way to combine their attenuations");
     }
     const [i] = [...cultures];
+    const props = (ingredients[i!] as { [key: string]: unknown })["properties"];
+    const raw = isObject(props) ? props["attenuation"] : undefined;
     const attenuation = prop(ingredients[i!] as { [key: string]: unknown }, "attenuation");
     if (!attenuation) return missingInput(FG_APPARENT_ATTENUATION, [`/ingredients/${i}/properties/attenuation`]);
-    const r = finalGravityFromAttenuation(beverage, { value: ogResult.value.toString(), unit: "SG" }, attenuation);
+    // The basis qualifier and provenance travel with the value; the formula decides whether it may be used.
+    const r = finalGravityFromAttenuation(beverage, { value: ogResult.value.toString(), unit: "SG" }, raw as AttenuationInput);
     // Point at the content, not the formula's input name.
-    const at = (d: string) => (d === "attenuation" ? `/ingredients/${i}/properties/attenuation` : d);
+    const base = `/ingredients/${i}/properties/attenuation`;
+    const at = (d: string) => (d.startsWith("attenuation") ? base + d.slice("attenuation".length).replaceAll(".", "/") : d);
     return r.status === "computed" ? r : { ...r, details: r.details.map(at) };
   })();
   statistics["fg"] = toCalculatedStatistic(fgResult);

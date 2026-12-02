@@ -9,6 +9,7 @@ export * from "./registry.js";
 export * from "./beer.js";
 export { SG_PLATO, densityAtPlato, platoFromSg, sgAtPlato, sgFromPlato } from "./gravity.js";
 export { FG_APPARENT_ATTENUATION, finalGravityFromAttenuation } from "./fermentation.js";
+export type { AttenuationInput } from "./fermentation.js";
 export { ABV_LUMINA, FG_LUMINA, IBU_TINSETH_LUMINA, SRM_MOREY, abvLumina, finalGravityLumina, ibuTinsethLumina, srmMorey } from "./lumina-parity.js";
 export type { TinsethHop } from "./lumina-parity.js";
 export { SO2_FROM_METABISULFITE, YAN_FROM_DAP, so2FromMetabisulfite, yanFromDap } from "./additions-chem.js";
