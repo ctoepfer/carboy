@@ -171,6 +171,7 @@ converted.
 | 0.1 | First implemented draft (Phase 2) |
 | 0.2 | Ingredient `group_ref` and `alternatives[]` (§7.2; INGREDIENT_CATALOG §3); `beverage.style_text`, a free-text style label never interpreted (§7.1) |
 | 0.3 | `language` (§7; UQ5); the `equipment` snapshot's field table (§7.5); ingredient `requirements` (§7.2) |
+| 0.4 | Property-table row culture `attenuation` (apparent, fraction or %; §7.2), read by the FQ6 FG estimate. A new row is a MINOR change (Q9), so content using it can't be written at 0.3 |
 
 ## 5. Typed quantities
 

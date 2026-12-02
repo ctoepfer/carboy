@@ -13,6 +13,8 @@ export interface PropertyRow {
   readonly formulas: readonly string[];
   /** Import fields that need the row when no formula reads it yet. */
   readonly imports?: readonly string[];
+  /** Schema MINOR that added the row (RECIPE_SCHEMA Q9: a new row is a MINOR change). Absent: in the table since 0.1. */
+  readonly minor?: number;
 }
 
 export const INGREDIENT_PROPERTIES: readonly PropertyRow[] = [
@@ -21,6 +23,8 @@ export const INGREDIENT_PROPERTIES: readonly PropertyRow[] = [
   { name: "moisture", kinds: ["fermentable", "sugar"], units: ["fraction", "%"], formulas: ["extract.mass"] },
   // IBU formulas wait for their sources (FORMULA_COVERAGE); BeerXML 1.0 requires HOP ALPHA (percent).
   { name: "alpha_acid", kinds: ["hop"], units: ["fraction", "%"], formulas: [], imports: ["BeerXML 1.0 HOP/ALPHA"] },
+  // Apparent, as the culture's maker states it (FQ6). Never defaulted.
+  { name: "attenuation", kinds: ["culture"], units: ["fraction", "%"], formulas: ["fermentation.fg.apparent-attenuation"], minor: 4 },
 ];
 
 export function propertyRow(kind: string, name: string): PropertyRow | undefined {

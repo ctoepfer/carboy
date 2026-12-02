@@ -1,6 +1,7 @@
 import { isObject } from "./provenance.js";
 import { toCalculatedStatistic, type CalculatedStatistic } from "./statistics.js";
 import { EXTRACT_MASS, MCU, OG_MASS_METHOD, extractMass, maltColorUnits, originalGravityMassMethod } from "./formulas/beer.js";
+import { FG_APPARENT_ATTENUATION, finalGravityFromAttenuation } from "./formulas/fermentation.js";
 import { unavailable, type Beverage, type FormulaDefinition, type FormulaResult } from "./formulas/registry.js";
 import type { Quantity } from "./quantity.js";
 import type { Decimal } from "./decimal.js";
@@ -18,6 +19,11 @@ import type { Decimal } from "./decimal.js";
 //   understating them.
 // - Missing properties or targets are reported by JSON Pointer; nothing is
 //   defaulted.
+// - FG (FQ6) is an estimate from the calculated OG and the one culture
+//   pitched, using its stated apparent attenuation. No culture, no
+//   attenuation, two or more cultures, or extract added after the hot side:
+//   FG stays unavailable. A stated or imported FG in content is never read
+//   or replaced here; it stays in its own layer (statistics.ts).
 
 const HOT_SIDE = new Set(["mash", "sparge", "boil", "whirlpool", "chilling"]);
 const EXTRACT_KINDS = new Set(["fermentable", "sugar"]);
@@ -59,6 +65,8 @@ export function calculateStatistics(content: unknown): CalculatedStatistics {
 
   const sources: Source[] = [];
   const unmodelled = new Set<number>();
+  const lateExtract: string[] = [];
+  const cultures = new Set<number>();
   const additions = Array.isArray(c["additions"]) ? (c["additions"] as unknown[]) : [];
   additions.forEach((ad, a) => {
     if (!isObject(ad)) return;
@@ -66,9 +74,11 @@ export function calculateStatistics(content: unknown): CalculatedStatistics {
     if (i === undefined) return; // reference errors are validateContent's job
     const ing = ingredients[i] as { [key: string]: unknown };
     const kind = ing["kind"] as string;
+    if (kind === "culture") cultures.add(i);
     if (!EXTRACT_KINDS.has(kind) && !UNMODELLED_EXTRACT_KINDS.has(kind)) return;
     if (!HOT_SIDE.has(stageKind.get(ad["stage"] as string) ?? "")) {
       diagnostics.push({ code: "addition-after-og-point", path: `/additions/${a}`, message: "added after the hot side; not part of OG or wort colour" });
+      lateExtract.push(`/additions/${a}`);
       return;
     }
     if (UNMODELLED_EXTRACT_KINDS.has(kind)) {
@@ -123,6 +133,31 @@ export function calculateStatistics(content: unknown): CalculatedStatistics {
   statistics["og"] = toCalculatedStatistic(ogResult);
   if (ogResult.status === "computed" && ogResult.plato) {
     statistics["og_plato"] = toCalculatedStatistic({ ...ogResult, value: ogResult.plato, unit: "Plato" });
+  }
+
+  // FG estimate (FQ6)
+  const fgResult: FormulaResult & { readonly plato?: Decimal } = (() => {
+    if (beverage !== "beer") return finalGravityFromAttenuation(beverage, undefined, undefined);
+    if (ogResult.status !== "computed") return unavailable(FG_APPARENT_ATTENUATION, ogResult.reason, ogResult.details, `needs OG: ${ogResult.message}`);
+    if (lateExtract.length > 0) {
+      return unavailable(FG_APPARENT_ATTENUATION, "formula-unavailable", lateExtract, "extract added after the hot side changes the original extract the culture ferments; no cited formula for it");
+    }
+    if (cultures.size === 0) return missingInput(FG_APPARENT_ATTENUATION, ["/additions"]);
+    if (cultures.size > 1) {
+      const paths = [...cultures].map((i) => `/ingredients/${i}`);
+      return unavailable(FG_APPARENT_ATTENUATION, "formula-unavailable", paths, "more than one culture; no cited way to combine their attenuations");
+    }
+    const [i] = [...cultures];
+    const attenuation = prop(ingredients[i!] as { [key: string]: unknown }, "attenuation");
+    if (!attenuation) return missingInput(FG_APPARENT_ATTENUATION, [`/ingredients/${i}/properties/attenuation`]);
+    const r = finalGravityFromAttenuation(beverage, { value: ogResult.value.toString(), unit: "SG" }, attenuation);
+    // Point at the content, not the formula's input name.
+    const at = (d: string) => (d === "attenuation" ? `/ingredients/${i}/properties/attenuation` : d);
+    return r.status === "computed" ? r : { ...r, details: r.details.map(at) };
+  })();
+  statistics["fg"] = toCalculatedStatistic(fgResult);
+  if (fgResult.status === "computed" && fgResult.plato) {
+    statistics["fg_plato"] = toCalculatedStatistic({ ...fgResult, value: fgResult.plato, unit: "Plato" });
   }
 
   return { statistics, diagnostics };

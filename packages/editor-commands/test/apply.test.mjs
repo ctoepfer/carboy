@@ -45,9 +45,24 @@ test("a recipe built from the empty template validates, calculates, and records 
   for (const k of ["extract", "og", "og_plato", "mcu"]) assert.ok("value" in r.derived.statistics[k], k);
   // Nothing calculated is written into content.
   assert.equal(r.content.statistics.og, undefined);
-  assert.deepEqual(r.diagnostics, []);
+  // The yeast has no stated attenuation, so the FG estimate (FQ6) says so; nothing is defaulted.
+  assert.deepEqual(r.diagnostics.map((d) => [d.code, d.severity, d.path, d.details.inputs]), [["missing-input", "warning", "/statistics/fg", ["/ingredients/2/properties/attenuation"]]]);
   assert.ok(r.diff.entities.some((e) => e.type === "ingredient" && e.change === "added" && e.label.name === "Pale malt"));
   assert.ok(r.diff.statistics.some((s) => s.statistic === "og" && "unavailable" in s.before && "value" in s.after));
+});
+
+test("FQ6: a stated attenuation gives an FG estimate; the property row needs schema 0.4 (write at X)", () => {
+  const base = built().content;
+  const set = { op: "set_ingredient_property", ingredient: U(12), property: "attenuation", value: q("75", "%") };
+  const r = applyCommands(base, [set], editor);
+  assert.equal(r.status, "applied", JSON.stringify(r.diagnostics));
+  assert.deepEqual(r.content.ingredients[2].properties.attenuation, { value: "75", unit: "%", provenance: { origin: "manually_entered" } });
+  assert.deepEqual(r.derived.statistics.fg.provenance, { origin: "calculated", formula: { id: "fermentation.fg.apparent-attenuation", version: "1" } });
+  assert.deepEqual(r.diagnostics, []);
+  // Content using the 0.4 row can't be written at 0.3; the result is refused, not truncated.
+  const old = applyCommands(base, [set], { ...editor, schema_version: "0.3" });
+  assert.equal(old.status, "rejected");
+  assert.deepEqual(old.diagnostics.map((d) => [d.details.issue, d.path]), [["member-newer-than-schema", "/ingredients/2/properties/attenuation"]]);
 });
 
 test("same commands, same base: byte-identical content (C3)", () => {
