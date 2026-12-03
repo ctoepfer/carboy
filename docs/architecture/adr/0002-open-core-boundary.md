@@ -60,7 +60,12 @@ current connector requirements when Phase 13 starts.
 - **D-012** Whether contributions need a CLA. Not required: the paid service
   is a separate codebase, and it uses contributed Apache-2.0 code (such as
   Recipe Core) under that license's own permissive terms.
-- **D-013** Name and trademark availability for "Carboy" (not yet checked).
+- **D-013** Decided 2026-10-11: "Carboy" is a permanent codename, not the
+  brand. The user-facing brand is set only in `identity/identity.json`
+  ([NAMING.md](../NAMING.md)); trademark clearance for it is pending before
+  Phase 6.
+- Which service the official build connects to: proposed in
+  [ADR 0009](0009-official-build-bridge-endpoint.md).
 
 ## Consequences
 
