@@ -38,8 +38,9 @@ This ADR answers the second and leaves the first to the protocol.
    release configuration supplies the official endpoint. Forks don't
    silently point at the official service, and this repository builds and
    tests without it (invariant 9).
-4. **Release builds have no override.** No settings field, environment
-   variable or command-line option changes the endpoint in a release build.
+4. **Official release builds have no override.** No settings field,
+   environment variable or command-line option changes the endpoint in an
+   official release build.
    Reading `{base}/sync/v0/capabilities` from the one configured endpoint is
    not discovery and stays.
 5. **Opt-in is unchanged.** The connection is used only after the user signs
@@ -60,7 +61,7 @@ This ADR answers the second and leaves the first to the protocol.
    | | Sync protocol (public contract) | Official build |
    |---|---|---|
    | Which service | Any compatible service at any base URL | The official hosted service only |
-   | How the base URL is set | Not specified: the client is given one | Fixed by release configuration; no field, picker, discovery or override |
+   | How the base URL is set | Not specified: the client is given one | Fixed by the official release configuration; no field, picker, discovery or override |
    | Capabilities document | `{base}/sync/v0/capabilities` | The same, from the one configured base |
    | Default in public source | — | No endpoint |
    | AI provider addresses (tier 1) | Not part of the protocol | User-configurable |
@@ -95,8 +96,8 @@ This ADR answers the second and leaves the first to the protocol.
 - PUBLIC_PRIVATE_BOUNDARY says compatible services are for other clients and
   forks, and carries the forks statement.
 - Phase 13 adds a distribution section to `identity/identity.json` with the
-  endpoint, and a release check that a release build has exactly one
-  endpoint and no override path (criteria below). Whether development builds
+  endpoint, and a release check that an official release build has exactly
+  one endpoint and no override path (criteria below). Whether development builds
   may use a local test endpoint, and how, stays open for Phase 13.
 - A build without a configured endpoint has no bridge entry.
 
@@ -109,8 +110,10 @@ This ADR answers the second and leaves the first to the protocol.
 
 Checked when the sync client is built, separately from accepting this ADR:
 
-- The endpoint is read from release configuration, not from code.
-- A release build has exactly one endpoint and no runtime override: no
+- The endpoint is read from the official release configuration, not from
+  code.
+- An official release build has exactly one endpoint and no runtime
+  override: no
   settings field, picker, discovery, environment variable or command-line
   option.
 - A build from public source has no endpoint, shows no bridge entry, and

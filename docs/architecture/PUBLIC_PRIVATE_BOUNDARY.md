@@ -66,10 +66,23 @@ service. That is a choice about the official build, not a restriction on
 anyone else. The sync and bridge protocols are public, and the code is
 licensed under Apache-2.0. A fork may change its own bridge behaviour: remove
 it, point it at a compatible service its maintainers run, or let its users
-choose a service. A fork must follow the licence (keep the licence and
-NOTICE, mark changed files), use its own name and icons, and must not present
-itself or its service as official. Using the official hosted service is
-governed by that service's accounts and terms, whichever client connects.
+choose a service.
+
+Two separate things apply to a fork, and they shouldn't be confused:
+
+- **The licence.** Apache-2.0's redistribution conditions apply as written:
+  include a copy of the licence, keep the existing copyright, patent,
+  trademark and attribution notices and the NOTICE attribution, and mark
+  changed files. The licence doesn't grant use of the project's trademarks
+  beyond describing where the work came from (Apache-2.0 §6).
+- **Branding (a proposed policy, not yet published).** Its goal is that
+  unofficial builds and services identify themselves clearly as unofficial
+  and don't imply that they are official releases, the official service, or
+  endorsed by the project. It is a trademark policy, not a condition of the
+  code licence, and its wording is still under review.
+
+Using the official hosted service is governed by that service's accounts and
+terms, whichever client connects.
 
 ## How the Bridge consumes the public code
 
