@@ -1,5 +1,5 @@
-import { SCHEMA_VERSION, canonicalize, createRevision, type Content, type Json } from "@carboy/recipe-core";
-import { HistoryError, createUndoHistory, emptyTemplate, type Diagnostic, type UndoHistory } from "@carboy/editor-commands";
+import { SCHEMA_VERSION, canonicalize, createRevision, requiredSchemaVersion, type Content, type Json, type SchemaUse } from "@carboy/recipe-core";
+import { HistoryError, applyCommands, createUndoHistory, emptyTemplate, type Diagnostic, type HistoryState, type UndoHistory } from "@carboy/editor-commands";
 import { LibraryError, createAutosave, type Autosave, type AutosaveStatus, type DraftSummary, type RecipeRepository, type SaveResult, type StoredDraft } from "@carboy/recipe-library";
 
 // One open recipe's editing session (Phase 3: unsaved-draft behaviour and
@@ -13,8 +13,31 @@ import { LibraryError, createAutosave, type Autosave, type AutosaveStatus, type 
 // - Opening a recipe that has a draft never restores it silently (UD3,
 //   USABILITY §3): the caller gets the offer and chooses to resume or discard.
 // - Nothing here makes ids or reads the clock: the host passes newId and now.
+// - Schema versions (owner, 2026-12-02): a save keeps the base revision's
+//   schema while the content is still valid under it. Content that needs a
+//   newer schema is saved only after the caller confirms that upgrade, and a
+//   recipe is never written below its base revision's schema. The draft is
+//   written at the lowest schema that covers everything it holds (its content,
+//   its history start, and every state its undo and redo steps reach), so
+//   crash recovery keeps newer fields without upgrading the saved recipe.
 
 const SCHEMA = `${SCHEMA_VERSION.major}.${SCHEMA_VERSION.minor}`;
+
+const minorOf = (version: string) => Number(version.split(".")[1]);
+const higher = (a: string, b: string) => (minorOf(a) >= minorOf(b) ? a : b);
+
+/** The lowest schema covering every state a history can reach: its start, then each step in turn, redo steps included. */
+function historySchema(state: HistoryState): string {
+  let content = state.start;
+  let version = requiredSchemaVersion(content).version;
+  for (const entry of state.entries) {
+    const r = applyCommands(content, entry, { channel: "editor" });
+    if (r.status === "rejected") return SCHEMA; // can't happen for a replayable history; fall back to the widest stamp
+    content = r.content;
+    version = higher(version, requiredSchemaVersion(content).version);
+  }
+  return version;
+}
 
 export interface SessionHost {
   readonly library: RecipeRepository;
@@ -65,10 +88,29 @@ export interface RecipeSession {
   flush(): Promise<AutosaveStatus>;
   /** Try a failed draft write again. */
   retry(): Promise<AutosaveStatus>;
-  /** Save the current content as a revision. `unchanged` when there's nothing to save. */
-  save(): Promise<SaveResult | { readonly status: "unchanged" }>;
+  /** The base revision's schema version; null if the recipe was never saved. */
+  readonly baseSchema: string | null;
+  /**
+   * Save the current content as a revision. `unchanged` when there's nothing
+   * to save. If the content needs a newer schema than the base revision's,
+   * nothing is saved and `upgrade-required` says which version and why; save
+   * again with `confirmUpgrade` set to that version to save at it. The
+   * confirmation applies to that call only.
+   */
+  save(options?: { readonly confirmUpgrade?: string }): Promise<SaveResult | { readonly status: "unchanged" } | UpgradeRequired>;
   /** Drop the unsaved changes: back to the base revision (a never-saved recipe goes back to where its session began), draft removed. Undo history is cleared. */
   discard(): Promise<void>;
+}
+
+/** The save would move the recipe to a newer schema; nothing was saved, and the draft is kept. */
+export interface UpgradeRequired {
+  readonly status: "upgrade-required";
+  /** The base revision's schema. */
+  readonly from: string;
+  /** The schema the save would write. */
+  readonly to: string;
+  /** The members that need it. */
+  readonly uses: readonly SchemaUse[];
 }
 
 export type OpenResult =
@@ -105,7 +147,7 @@ export async function recoverable(library: RecipeRepository): Promise<DraftSumma
 /** Start a recipe that has never been saved. Nothing is stored until the first edit. */
 export function newRecipe(host: SessionHost, beverage: string, name: string): RecipeSession {
   const start = emptyTemplate(beverage, name);
-  return session(host, { recipeId: host.newId(), base: null, baseContent: null, history: createUndoHistory({ start, entries: [], applied: 0 }), sequence: null });
+  return session(host, { recipeId: host.newId(), base: null, baseContent: null, baseSchema: null, history: createUndoHistory({ start, entries: [], applied: 0 }), sequence: null });
 }
 
 /** Open a saved recipe, or a never-saved one that has only a draft. */
@@ -146,8 +188,8 @@ export async function openRecipe(host: SessionHost, recipeId: string): Promise<O
       draft: offer,
       async resume() {
         if (!stored || !history) throw new LibraryError("unreadable-draft", offer.unreadable ?? "the draft can't be resumed", { recipe_id: recipeId });
-        const baseContent = stored.base_revision === null ? null : await revisionContent(library, recipeId, stored.base_revision);
-        return session(host, { recipeId, base: stored.base_revision, baseContent, history, sequence: stored.sequence });
+        const baseRev = stored.base_revision === null ? null : await baseRevision(library, recipeId, stored.base_revision);
+        return session(host, { recipeId, base: stored.base_revision, baseContent: baseRev?.content ?? null, baseSchema: baseRev?.schema ?? null, history, sequence: stored.sequence });
       },
       async discard() {
         await library.discardDraft(recipeId, d.sequence);
@@ -159,19 +201,21 @@ export async function openRecipe(host: SessionHost, recipeId: string): Promise<O
   if (opened.status !== "editable") throw new LibraryError("unreadable-revision", "the recipe opens read-only, so it can't be edited", { recipe_id: recipeId, status: opened.status });
   const base = opened.revision.envelope.revision_id;
   const content = opened.revision.content;
-  return { status: "opened", session: session(host, { recipeId, base, baseContent: content, history: createUndoHistory({ start: content, entries: [], applied: 0 }), sequence: null }) };
+  return { status: "opened", session: session(host, { recipeId, base, baseContent: content, baseSchema: opened.revision.envelope.schema_version, history: createUndoHistory({ start: content, entries: [], applied: 0 }), sequence: null }) };
 }
 
-async function revisionContent(library: RecipeRepository, recipeId: string, revisionId: string): Promise<Content> {
+async function baseRevision(library: RecipeRepository, recipeId: string, revisionId: string): Promise<{ content: Content; schema: string }> {
   const r = await library.open(recipeId, revisionId);
   if (r.status === "rejected") throw new LibraryError("unreadable-revision", "the draft's base revision can't be read", { revision_id: revisionId });
-  return r.revision.content;
+  return { content: r.revision.content, schema: r.revision.envelope.schema_version };
 }
 
 interface Start {
   readonly recipeId: string;
   readonly base: string | null;
   readonly baseContent: Content | null;
+  /** The base revision's schema version; null if the recipe was never saved. */
+  readonly baseSchema: string | null;
   readonly history: UndoHistory;
   readonly sequence: number | null;
 }
@@ -181,6 +225,7 @@ function session(host: SessionHost, init: Start): RecipeSession {
   const iso = () => new Date(now()).toISOString();
   let base = init.base;
   let baseContent = init.baseContent;
+  let baseSchema = init.baseSchema;
   let history = init.history;
   let saving = false;
   let discarding = false;
@@ -201,7 +246,7 @@ function session(host: SessionHost, init: Start): RecipeSession {
   const same = (a: Content, b: Content) => canonicalize(a as Json) === canonicalize(b as Json);
   const draftNow = () => {
     const s = history.state;
-    return { recipe_id: init.recipeId, base_revision: base, schema_version: SCHEMA, content: history.content, history_start: s.start, history: s.entries, applied: s.applied, updated_at: iso() };
+    return { recipe_id: init.recipeId, base_revision: base, schema_version: historySchema(s), content: history.content, history_start: s.start, history: s.entries, applied: s.applied, updated_at: iso() };
   };
   const changed = (kind: "typing" | "discrete") => {
     edited = true;
@@ -216,6 +261,9 @@ function session(host: SessionHost, init: Start): RecipeSession {
     },
     get baseRevision() {
       return base;
+    },
+    get baseSchema() {
+      return baseSchema;
     },
     get state(): SessionState {
       if (baseContent === null) return edited ? "unsaved" : "new";
@@ -258,17 +306,26 @@ function session(host: SessionHost, init: Start): RecipeSession {
     },
     flush: () => autosave.flush(),
     retry: () => autosave.retry(),
-    async save() {
+    async save(options = {}) {
       if (busy()) throw new LibraryError("stale-draft", saving ? "a save is already running" : "a discard is running", { recipe_id: init.recipeId });
       if (self.state !== "unsaved") return { status: "unchanged" };
+      const content = history.content;
+      // A recipe never saved has no schema to keep: it is written at this build's.
+      const needed = requiredSchemaVersion(content);
+      const target = baseSchema === null ? SCHEMA : higher(baseSchema, needed.version);
+      if (baseSchema !== null && target !== baseSchema && options.confirmUpgrade !== target) {
+        // Nothing is saved. The draft (which can hold the newer members) is made durable, so it survives a cancel or a crash.
+        await autosave.flush();
+        return { status: "upgrade-required", from: baseSchema, to: target, uses: needed.uses.filter((u) => minorOf(u.version) > minorOf(baseSchema!)) };
+      }
       saving = true;
       notify();
       try {
-        const content = history.content;
-        const revision = createRevision({ schema_version: SCHEMA, recipe_id: init.recipeId, revision_id: host.newId(), parents: base === null ? [] : [base], created_at: iso(), origin: "user_edit" }, content);
+        const revision = createRevision({ schema_version: target, recipe_id: init.recipeId, revision_id: host.newId(), parents: base === null ? [] : [base], created_at: iso(), origin: "user_edit" }, content);
         const result = await autosave.commit(revision);
         base = result.head;
         baseContent = content;
+        baseSchema = target;
         return result;
       } finally {
         saving = false;
