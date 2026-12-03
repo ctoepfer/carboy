@@ -1,6 +1,7 @@
 # ADR 0009: Official distribution and the hosted bridge endpoint
 
-- Status: Proposed — owner review; acceptance before Phase 13 (sync client)
+- Status: Proposed — owner review of the wording. Implementation is checked
+  separately in Phase 13 (below)
 - Date: 2026-12-02
 - Decision owner: Charles Toepfer
 
@@ -95,13 +96,26 @@ This ADR answers the second and leaves the first to the protocol.
   forks, and carries the forks statement.
 - Phase 13 adds a distribution section to `identity/identity.json` with the
   endpoint, and a release check that a release build has exactly one
-  endpoint and no override path. Whether development builds may use a local
-  test endpoint, and how, is decided with the sync client.
+  endpoint and no override path (criteria below). Whether development builds
+  may use a local test endpoint, and how, stays open for Phase 13.
 - A build without a configured endpoint has no bridge entry.
 
 ## Evidence required to accept
 
-- Owner review of this wording.
-- The sync client design (Phase 13) shows the endpoint read from release
-  configuration, with no override in release builds, and a build from
-  public source with no endpoint passing all tests.
+- Owner review of this wording. Accepting the policy doesn't wait for the
+  sync client.
+
+## Implementation acceptance criteria (Phase 13 sync client)
+
+Checked when the sync client is built, separately from accepting this ADR:
+
+- The endpoint is read from release configuration, not from code.
+- A release build has exactly one endpoint and no runtime override: no
+  settings field, picker, discovery, environment variable or command-line
+  option.
+- A build from public source has no endpoint, shows no bridge entry, and
+  passes all tests.
+- In-app AI provider addresses stay user-configurable.
+
+Open for Phase 13: whether development builds may use a local test
+endpoint, and how.
