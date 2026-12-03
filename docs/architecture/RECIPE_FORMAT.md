@@ -73,7 +73,9 @@ maps back. Rules:
 - Lumina-only fields of an item (`ppg`, per-malt `efficiency`, yeast
   `attenuation` and `form`, misc `use`, notes, alternative readings, …) are
   kept in the ingredient's `unmapped`, each as the JSON text of the original
-  value, so they round-trip exactly and are never calculated from.
+  value, so they round-trip exactly and are never calculated from. (Yeast
+  attenuation now has a property row, schema 0.4, but the importer doesn't map it
+  yet; doing so needs its basis checked first.)
 - Statistics: stated layers only, with BeerXML 1.0's implicit units (OG/FG
   SG, ABV %, IBU, colour SRM); Lumina's `batch_volume`/`boil_volume`
   statistics duplicate the targets and are recomputed. Calculated values are

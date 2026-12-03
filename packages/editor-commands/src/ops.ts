@@ -82,12 +82,25 @@ const withProv = (ctx: Ctx, q: { value: string; unit: string }): Obj => ({ ...q,
 
 // --- argument checks ------------------------------------------------------
 
-function propertyValue(kind: string, property: string, value: unknown): { value: string; unit: string } {
+function propertyValue(kind: string, property: string, value: unknown): { value: string; unit: string; [qualifier: string]: string } {
   const row = propertyRow(kind, property);
   if (!row) throw new CommandError("unknown-property", `${property} is not in the property table for ${kind}`, undefined, { property, kind });
-  const q = quantityArg(value, "value");
+  // Qualifiers the row defines (e.g. attenuation `basis`) ride on the value; anything else is refused by quantityArg.
+  const quals = row.qualifiers ?? {};
+  const given: { [name: string]: string } = {};
+  let rest: unknown = value;
+  if (isObject(value)) {
+    const r: Obj = {};
+    for (const [m, x] of Object.entries(value)) {
+      if (!(m in quals)) r[m] = x;
+      else if (typeof x !== "string" || !quals[m]!.includes(x)) throw new CommandError("invalid-argument", `${m} must be one of ${quals[m]!.join(", ")}; omit it when unknown`, undefined, { argument: `value.${m}` });
+      else given[m] = x;
+    }
+    rest = r;
+  }
+  const q = quantityArg(rest, "value");
   if (!row.units.includes(q.unit)) throw new CommandError("unit-dimension-mismatch", `${property} takes ${row.units.join(", ")}`, undefined, { property, unit: q.unit });
-  return q;
+  return { ...q, ...given };
 }
 
 function stageKindArg(v: unknown): string {

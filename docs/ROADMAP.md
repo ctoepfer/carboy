@@ -31,8 +31,8 @@ in TypeScript and Python
 [RECIPE_FORMAT.md](architecture/RECIPE_FORMAT.md),
 [EDITOR_COMMANDS.md](architecture/EDITOR_COMMANDS.md)). Complete means the
 exit criteria are met. Deliberately later: statistics whose sources aren't
-accepted stay unavailable per D-006 (colour in SRM, IBU, ABV, FG, wine
-chemistry), proposals and rebasing come with the review queue, and brewconvert
+accepted stay unavailable per D-006 (colour in SRM, IBU, ABV, wine
+chemistry; FG has been an estimate since 2026-12-02, FQ6), proposals and rebasing come with the review queue, and brewconvert
 parity comes with the BeerXML port in Phase 4.
 
 **Phase 1, platform proof** continues alongside it: the throwaway spikes
@@ -147,7 +147,7 @@ Architecture decisions with lasting consequences also have an
 | E1–E6 | Editor command decisions | [EDITOR_COMMANDS](architecture/EDITOR_COMMANDS.md#decisions) |
 | EQ1 | Editor command implementation choices accepted | [EDITOR_COMMANDS](architecture/EDITOR_COMMANDS.md#implementation-status-phase-2-2026-10-14) |
 | RQ2 | `mg` is a unit token | [RECIPE_CORE §3](architecture/RECIPE_CORE.md#rq2-mg-approved-2026-11-05) |
-| FQ5, FQ6 | Molecular SO₂ stays unavailable until a wine-condition source is read; FG may be predicted from stated attenuation as a labelled estimate (not implemented yet) | [FORMULA_COVERAGE](architecture/FORMULA_COVERAGE.md#decisions) |
+| FQ5, FQ6 | Molecular SO₂ stays unavailable until a wine-condition source is read; FG may be predicted from stated attenuation as a labelled estimate (enabled 2026-12-02 as `fermentation.fg.apparent-attenuation`) | [FORMULA_COVERAGE](architecture/FORMULA_COVERAGE.md#decisions) |
 | SQ1–SQ4 | Sync protocol decisions | [SYNC_PROTOCOL](architecture/SYNC_PROTOCOL.md#decisions) |
 | TQ1–TQ5 | AI tool surface decisions | [AI_TOOLS](architecture/AI_TOOLS.md#decisions) |
 | FQ1–FQ4 | Formula sourcing rules | [FORMULA_COVERAGE](architecture/FORMULA_COVERAGE.md#decisions) |

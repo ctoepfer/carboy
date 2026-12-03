@@ -124,7 +124,18 @@ export function validateContent(content: unknown, base = "/content"): ContentIss
           add("unknown-property", pp, `${k} is not in the property table for ${String(ing["kind"])}; imported fields belong in unmapped`);
           continue;
         }
-        if (checkQuantity(v, pp, add) && !row.units.includes((v as { unit: string }).unit)) add("property-unit-not-allowed", `${pp}/unit`, `${k} takes ${row.units.join(", ")}`);
+        // Row qualifiers (e.g. attenuation `basis`) are checked here, then the rest as a quantity.
+        const quals = row.qualifiers ?? {};
+        let q = v;
+        if (isObject(v)) {
+          const rest: { [key: string]: unknown } = {};
+          for (const [m, x] of Object.entries(v)) {
+            if (!(m in quals)) rest[m] = x;
+            else if (!quals[m]!.includes(x as string)) add("invalid-qualifier", `${pp}/${m}`, `${m} must be one of ${quals[m]!.join(", ")} (omit it when unknown)`);
+          }
+          q = rest;
+        }
+        if (checkQuantity(q, pp, add) && !row.units.includes((v as { unit: string }).unit)) add("property-unit-not-allowed", `${pp}/unit`, `${k} takes ${row.units.join(", ")}`);
       }
     }
     if (ing["unmapped"] !== undefined && !isObject(ing["unmapped"])) add("invalid-unmapped", `${p}/unmapped`, "unmapped holds imported fields as an object");

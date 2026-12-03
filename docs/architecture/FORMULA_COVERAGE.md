@@ -1,7 +1,8 @@
 # Formula Coverage
 
-- Status: **Draft (Phase 0), 2026-10-12. Not implemented.** FQ1–FQ4 and
-  D-006 decided 2026-10-12 (recommendations accepted).
+- Status: **Draft (Phase 0), 2026-10-12**; entries implemented since are
+  listed under "Implemented in Recipe Core". FQ1–FQ4 and D-006 decided
+  2026-10-12 (recommendations accepted); FQ6 enabled 2026-12-02.
 - Feeds: the Phase 2 formula registry, the ingredient property table
   (RECIPE_SCHEMA §7.2), and the stage-kind table (§7.3).
 
@@ -40,7 +41,8 @@ holds these so far:
 | `nutrient.yan-from-dap` v1 | **Enabled** (2026-10-14) | **Primary checked**: CIAAW atomic weights; factor 0.2121; YAN *added*, no requirement calculated; wine, cider, mead |
 | `gravity.og.points-lumina` v1 | Parity reference | Opt-in only; matches Lumina on Verdant Reverie (points within 1e-9 relative; OG 1.064 at 3 places) |
 | `color.srm.morey` v1 | Parity reference (2026-10-14) | 1.4922 × MCU^0.6859 with deterministic decimal power; source web-only, so not user-facing; matches Lumina on both owner recipes within 1e-9 relative |
-| `fermentation.fg.lumina` v1 | Parity reference (2026-10-14) | Lumina's SG-point form from Lumina's displayed OG, rounded to 3 places; no default attenuation (Lumina uses 0.75). Enabling an FG prediction is FQ6 |
+| `fermentation.fg.apparent-attenuation` v1 | **Enabled, as an estimate** (2026-12-02) | FQ6. Holle ch. 9 (DeClerck 1:392 via); °P form through `gravity.sg-plato`; the culture's stated apparent attenuation required, never defaulted. See [FG estimate from apparent attenuation (FQ6)](#fg-estimate-from-apparent-attenuation-fq6) |
+| `fermentation.fg.lumina` v1 | Parity reference (2026-10-14) | Lumina's SG-point form from Lumina's displayed OG, rounded to 3 places; no default attenuation (Lumina uses 0.75). Not the enabled estimate |
 | `fermentation.abv.lumina` v1 | Parity reference (2026-10-14) | (OG − FG) × 131.25 at Lumina's rounding (FQ4) |
 | `bitterness.ibu.tinseth-lumina` v1 | Parity reference (2026-10-14) | Tinseth with Lumina's OG (FQ3) and Lumina's approximate g/oz and L/gal constants; deterministic decimal exp and power; total at 1 place |
 
@@ -105,6 +107,102 @@ cool volume. Tests build extracts backwards from the definition for 8, 12,
 40 °P the result is unavailable. The formula is grain-mash only: wine,
 mead, cider, and sake report unsupported.
 
+### FG estimate from apparent attenuation (FQ6)
+
+Reviewed 2026-12-02 for the D-006 gate. Recorded in our own words.
+
+**Equation.** The apparent degree of fermentation is defined on the extract
+(°P) scale as ADF = (OE − AE) ÷ OE, where OE is the original extract and AE
+the apparent extract: the hydrometer reading of the beer, with alcohol
+present and not corrected for (Holle ch. 9, H9.4). Solving for AE gives
+**AE = OE × (1 − ADF)**. The FG estimate takes OE from the calculated OG in °P
+(or from an SG by inverse interpolation in the same table), applies the
+culture's stated apparent attenuation as ADF, and converts AE to SG with
+`gravity.sg-plato` (Plato's sucrose table, NBS C440 Table 114).
+
+**Which attenuation.** *Apparent*, as a fraction or percent, on the extract
+basis. A real degree of fermentation (alcohol-corrected; Holle's RDF ≈ 0.82 ×
+ADF) is a different quantity and must not be entered. Suppliers seldom state
+how their figure was measured. Many homebrew sources compute it from SG
+points instead, as (OG − FG) ÷ (OG − 1). The two are not the same: for one
+stated figure, the °P form gives an FG 0.2 to 1.2 points lower than the SG-point
+form between 8 and 20 °P (independent oracle: 12 °P at 75 % gives 1.01173 against
+1.01209; 20 °P at 70 % gives 1.02369 against 1.02489). FQ6 chose Holle's °P form.
+
+**Only a confirmed °P basis feeds the estimate.** The property carries the
+optional qualifier `basis`, which is `plato` or `sg_points`; if it is absent,
+the basis is unknown (schema 0.4).
+
+| Stored attenuation | FG |
+|---|---|
+| `basis: "plato"` | Estimated |
+| No `basis`: a typed-in value, a supplier figure, an import | `missing-input`, pointing at `…/attenuation/basis` |
+| `basis: "sg_points"` | `formula-unavailable`. Lumina's SG-point form is parity only |
+| `provenance.confidence: "ambiguous"` | `invalid-input`, until resolved |
+
+This applies whatever the value's origin (manual, imported, declared or
+AI-proposed); the user confirms the basis. Nothing converts one basis into the
+other.
+
+**Assumptions (shown with every result).**
+
+1. It is an estimate. Using a culture's catalogue attenuation as this wort's
+   ADF is a prediction. The outcome depends on wort fermentability (mash
+   schedule, adjuncts), pitch rate, temperature and fermentation health. No
+   source we have read quantifies that error.
+2. Gravities are sucrose-equivalent: apparent SG at 20/20 °C and °P from
+   Plato's table.
+3. The attenuation's basis is confirmed as °P (`basis: "plato"`).
+4. OE is the extract of the wort the culture ferments. If extract is added
+   after the hot side, the estimate is unavailable.
+5. One culture. With two or more, it is unavailable: there is no cited way
+   to combine attenuations.
+
+**Supported inputs.** Beer only. OG as SG (1.00000 to 1.17874) or °P (0 to
+40). Attenuation from 0 to 1 (0 to 100 %) on the culture's `attenuation`
+property (schema 0.4), with `basis: "plato"`. It is never defaulted: Lumina's 0.75 is not reproduced.
+Above 100 % (possible with very attenuative or diastatic cultures) the
+apparent extract would fall below 0 °P, outside the table, so the result is
+`out-of-range`. Missing OG inputs, a missing culture, or a missing
+attenuation give `missing-input` with the content path. Output: FG in SG,
+rounded half-even to 5 places, and AE in °P to 2 places (`fg_plato`), each
+carrying `{ id, version }` provenance in `derived`.
+
+**Stated values stay separate.** A declared, imported (e.g. BeerXML FG), or
+measured FG stays in its own layer in `content.statistics`. The estimate
+lives only in `derived`, is never written into content, and is shown only
+when no stated value is shown or the user chooses it (RECIPE_SCHEMA §8).
+Imported yeast attenuation (Lumina, BeerXML) still goes to `unmapped` and is
+not calculated from. Mapping it into the property is a separate import
+decision.
+
+**Sources.**
+
+| Work | Status | What it supports |
+|---|---|---|
+| Holle (2003), ch. 9 (H9.4) | Read (reviewed MBAA secondary) | The ADF definition in °P, and RDF ≈ 0.82 × ADF as a different quantity |
+| DeClerck (1957), 1:392 | Via Holle; to verify | Holle's primary for this section. Our notes tie it to the real-degree factor; whether it also states the ADF definition **needs confirmation** |
+| ASBC *Methods of Analysis*, Beer-6 (Calculated Values) | Not read (subscription); to verify | The standard method for apparent and real degree of fermentation. Not cited by Holle. Named so the primary can be checked |
+| NBS C440 Tables 113–114 | Read (primary) | °P ↔ SG (`gravity.sg-plato`) |
+
+Web pages consulted on 2026-12-02 were used as leads only and are not citations (FQ1).
+They confirmed the definition and that suppliers rarely state the attenuation
+test method ("Web sources consulted (2026-12-02)" below).
+
+**Gate (D-006).** *Source:* FQ1 is met. Holle is a published, reviewed secondary
+source that we read. The formula carries Holle's citation and the primary
+(DeClerck) marked "via", to verify. This is the same standard as the other enabled Holle formulas,
+and the page-level check against print is still outstanding, as it is for them. The
+*prediction* step (catalogue attenuation used as ADF) has no formula source. It is
+the owner's FQ6 decision, labelled as an estimate with the assumption shown,
+not a sourced claim of accuracy. *Fixtures:* they pass. An independent oracle
+(Python `decimal`, 80 digits) reads the NBS table JSON directly and shares no
+code with Recipe Core. It reproduces every expected value in
+`packages/recipe-core/test/fermentation.test.mjs`, and the exact-step cases (3.0, 2.4 and 6.0 °P)
+are table rows. Four deliberate mutations were each caught by those tests: a 0.75 default, the
+SG-point form, ignoring extract added after the hot side, and taking the first of several cultures. Unknown-basis, SG-point and ambiguous values are tested for manual, imported, declared (supplier) and AI-proposed origins.
+**Result: enabled as `fermentation.fg.apparent-attenuation` v1, labelled an estimate.**
+
 ## Beer
 
 | Calculation | Candidate formula | Source status | Inputs | Property rows | Stage-kind rows |
@@ -116,7 +214,7 @@ mead, cider, and sake report unsupported.
 | Extract / OG, points method | OG = 1 + Σ(mass × potential × efficiency) ÷ volume ÷ 1000 (Lumina `gravity.points`/`gravity.og`) | **Needs source** for the points form | mass; potential; efficiency; volume | fermentable/sugar `potential`; per-item efficiency? | target efficiency; batch volume |
 | Extract / OG, mass method | extract mass = Σ(mass × extract fraction × (1 − moisture) × brewhouse efficiency); °P from extract mass ÷ wort mass | **Secondary checked**: Holle ch. 1, citing Kunze p. 266 and Narziss II:313 | mass; extract cg db; moisture; efficiency; volume | fermentable `extract_yield`, `moisture` | as above |
 | SG ↔ °P | Plato's sucrose density table (NBS C440 Tables 113–114), linear interpolation, 0–40 °P | **Primary checked** (2026-10-13), implemented as `gravity.sg-plato`. The web cubic (°P = −616.868 + 1111.14·SG − 630.272·SG² + 135.997·SG³) and Holle's 4-points-per-°P rule are **not** used: the cubic drifts above ~20 °P, and Holle's rule is a stated approximation | gravity | — | — |
-| FG from attenuation | FG = 1 + (OG − 1)(1 − apparent attenuation) | Definition is **secondary checked** (Holle ch. 9 defines ADF). **No default attenuation** (Lumina port note 2): unknown culture attenuation means FG "cannot compute" | OG; culture attenuation | culture `attenuation` | fermentation |
+| FG from attenuation | AE_°P = OE_°P × (1 − ADF), FG = SG(AE) ([FQ6](#fg-estimate-from-apparent-attenuation-fq6)); the SG-point form 1 + (OG − 1)(1 − ADF) is Lumina's, parity only | **Secondary checked** (Holle ch. 9 defines ADF; DeClerck via). **Enabled as an estimate, 2026-12-02.** **No default attenuation** (Lumina port note 2): unknown culture attenuation means FG "cannot compute" | OG; culture attenuation (apparent) | culture `attenuation` | fermentation |
 | Real extract / RDF | RDF ≈ 0.82 × ADF; RE = OE × (1 − RDF) | **Secondary checked**: Holle ch. 9 (factor 0.819) | OE; AE | — | — |
 | ABV from OG/FG | (OG − FG) × 131.25 (Lumina) | **Needs source**. Holle gives only ABV ↔ ABW. A cited formula (for example one based on real extract) must be chosen | OG; FG (stated or measured) | — | — |
 | IBU, Tinseth | per addition: 1.65 × 0.000125^(G − 1) × (1 − e^(−0.04 t)) ÷ 4.15 × mg α-acid ÷ L | **Secondary only (web)**: the original page (realbeer.com) has been retired. Secondary sources quote it as using the **average boil gravity**, not OG; Lumina uses OG or 1.050 (port note 6) | hop mass; alpha acid; boil minutes; gravity; volume | hop `alpha_acid`, `form` (pellet/whole) | boil (`before_end` timing; `first_wort`, `flameout` points) |
@@ -220,7 +318,7 @@ import format needs it:
 | fermentable | `di_ph` | pH | mash pH estimate | Ready (Holle), 1.x only |
 | hop | `alpha_acid` | fraction | IBU | Needed by any IBU model |
 | hop | `form` | enum `pellet`, `whole`, `extract` | IBU utilization | Needed by any table-based or corrected model |
-| culture | `attenuation` | fraction (apparent) | FG | Ready (definition) |
+| culture | `attenuation` | fraction (apparent) | FG | **Implemented** (schema 0.4, 2026-12-02) |
 | water_agent | `formula`, `hydration` | enum | ion contribution | Ready (method); atomic-weight edition to cite |
 | sugar | `fermentability` | fraction | priming | Ready (Holle) |
 
@@ -242,7 +340,7 @@ its fixtures pass.** On today's evidence:
 |---|---|
 | Beer MCU, EBC/SRM conversion, volumes, strike/infusion, salt ion contributions, priming | Ready to implement once FQ1 accepts Holle as a secondary source, or the cited primaries are read |
 | Beer SRM (Morey), IBU (Tinseth), ABV | Blocked until a citable source is read (primary sources being collected) |
-| Beer FG | Only from a stated culture attenuation; never defaulted |
+| Beer FG | Only from a stated culture attenuation; never defaulted. **Enabled as an estimate 2026-12-02** (FQ6) |
 | Mash pH estimate, residual alkalinity | 1.x, labeled as estimates (Holle calls them crude) |
 | Wine, mead, cider: Brix/SG, sugar sources, OG, ABV from measurements | Blocked on sources (all "Needs source") |
 | Sulfite, acid, nutrients, stabilization | 1.x, high-verification, as BEVERAGE_SCOPE says |
@@ -261,7 +359,7 @@ Decided 2026-10-12 (owner accepted the recommendations):
 | FQ1 | Is a reviewed secondary source enough to ship a formula? | Yes, when it is published and reviewed (such as Holle, MBAA 2003), the formula is labeled with both citations, and the primary is listed "to verify". Web-only sources never are |
 | FQ2 | OG method | Both, as named formulas: the mass method is the default for recipes created in Carboy; the points method for Lumina and BeerXML parity |
 | FQ3 | Tinseth gravity | Follow the published model once a citable copy is read; Lumina's OG-based variant is kept only as a parity variant |
-| FQ6 (**decided yes**, 2026-11-05; not implemented yet) | May Carboy predict FG from a culture's stated apparent attenuation? Holle (H9.4) defines apparent degree of fermentation in °P, ADF = (OE − AE) ÷ OE, as a measured result; using a yeast's catalogue attenuation as the recipe's ADF is a prediction that depends on wort fermentability, mash, and pitching | **Yes, labelled as an estimate**, in Holle's °P form (AE = OE × (1 − ADF), converted with `gravity.sg-plato`), with the assumption shown and the culture's attenuation required (never defaulted). Scheduled with the `attenuation` property row. Until then, only Lumina's form exists, as a parity reference, and no FG is enabled |
+| FQ6 (**decided yes**, 2026-11-05; **implemented and enabled 2026-12-02** as `fermentation.fg.apparent-attenuation`) | May Carboy predict FG from a culture's stated apparent attenuation? Holle (H9.4) defines apparent degree of fermentation in °P, ADF = (OE − AE) ÷ OE, as a measured result; using a yeast's catalogue attenuation as the recipe's ADF is a prediction that depends on wort fermentability, mash, and pitching | **Yes, labelled as an estimate**, in Holle's °P form (AE = OE × (1 − ADF), converted with `gravity.sg-plato`), with the assumption shown and the culture's attenuation required (never defaulted). Scheduled with the `attenuation` property row. Until then, only Lumina's form exists, as a parity reference, and no FG is enabled |
 | FQ5 (**decided no**, 2026-11-05) | May molecular SO₂ be offered with the aqueous pK₁ (Goldberg & Parker 1985, temperature-dependent), clearly labelled as an approximation that ignores ethanol and ionic strength, before a wine-condition source is read? | **No**: it stays unavailable until the wine-condition source is read, because the approximation's error in wine is unquantified |
 | FQ4 | ABV formula | Choose one with a citable source before Phase 2; 131.25 only as a Lumina parity variant |
 
@@ -279,6 +377,20 @@ Decided 2026-10-12 (owner accepted the recommendations):
   <https://www.brewersfriend.com/forum/threads/update-to-the-boil-size-target-volume-and-batch-size.11921/>;
   Grainfather help, <https://help.grainfather.com/hc/en-us/articles/360014527537-Calculation-IBU>.
   The original realbeer.com page now redirects elsewhere.
+
+## Web sources consulted (2026-12-02, leads only)
+
+For FQ6. None is a citation for a formula.
+
+- ASBC Methods of Analysis, beer methods index (Beer-6, Calculated Values):
+  <https://asbcnet.org/Methods/BeerMethods/pages/default.aspx>.
+- Real and apparent degree of fermentation, background: Wikipedia, "Gravity
+  (alcoholic beverage)", <https://en.wikipedia.org/wiki/Gravity_(alcoholic_beverage)>.
+- Attenuation test methods: *Brew Your Own*, "Getting into the nitty gritty on
+  apparent attenuation", <https://byo.com/mr-wizard/getting-into-the-nitty-gritty-on-apparent-attenuation/>
+  (that few suppliers publish how they measure it); *Brew Your Own*,
+  "Understanding attenuation", <https://byo.com/articles/understanding-attentuation/>
+  (the SG-point form).
 
 ## Web sources consulted (2026-10-13, leads only)
 
