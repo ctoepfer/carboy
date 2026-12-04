@@ -166,3 +166,33 @@ test("a recipe never saved before has no schema to keep: it is saved at this bui
   assert.equal((await library.open(s.recipeId)).revision.envelope.schema_version, "0.4");
   assert.equal(s.baseSchema, "0.4");
 });
+
+test("the draft's stamp follows the history: a new edit after undo drops the redo step, and the draft goes back to the lowest schema", async () => {
+  const library = await recipeAt03();
+  const s = await open(library);
+  s.edit(attenuation);
+  await s.flush();
+  assert.equal((await draft(library)).schema_version, "0.4");
+  assert.ok(s.undo());
+  await s.flush();
+  assert.equal((await draft(library)).schema_version, "0.4", "the redo step still holds attenuation");
+  s.edit(note(1)); // discards the redo step
+  await s.flush();
+  assert.equal((await draft(library)).schema_version, "0.1");
+  // Typing that coalesces into one step is measured as the step it ends up as.
+  s.edit(attenuation, { field: "yeast" });
+  assert.equal(s.edit([{ op: "clear_ingredient_property", ingredient: YEAST, property: "attenuation" }], { field: "yeast" }).status, "applied");
+  await s.flush();
+  assert.equal(s.content.ingredients[0].properties?.attenuation, undefined);
+  assert.equal((await draft(library)).history.length, 2, "the attenuation and its removal are one step");
+  assert.equal((await draft(library)).schema_version, "0.1", "no reachable state holds attenuation");
+  // A resumed draft is measured by one replay and gives the same stamps.
+  const resumed = await (await openRecipe(host(library), RECIPE)).resume();
+  resumed.edit(note(2));
+  await resumed.flush();
+  assert.equal((await draft(library)).schema_version, "0.1");
+  assert.ok(resumed.undo() && resumed.undo() && resumed.undo());
+  resumed.edit(attenuation);
+  await resumed.flush();
+  assert.equal((await draft(library)).schema_version, "0.4");
+});

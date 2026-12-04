@@ -26,16 +26,29 @@ const SCHEMA = `${SCHEMA_VERSION.major}.${SCHEMA_VERSION.minor}`;
 const minorOf = (version: string) => Number(version.split(".")[1]);
 const higher = (a: string, b: string) => (minorOf(a) >= minorOf(b) ? a : b);
 
-/** The lowest schema covering every state a history can reach: its start, then each step in turn, redo steps included. */
-function historySchema(state: HistoryState): string {
-  let content = state.start;
-  let version = requiredSchemaVersion(content).version;
-  for (const entry of state.entries) {
-    const r = applyCommands(content, entry, { channel: "editor" });
-    if (r.status === "rejected") return SCHEMA; // can't happen for a replayable history; fall back to the widest stamp
-    content = r.content;
-    version = higher(version, requiredSchemaVersion(content).version);
+/**
+ * The lowest schema covering every state a history can reach: its start, then
+ * each step in turn, redo steps included.
+ *
+ * `known` holds, per step, the schema of the state after it. A step's state
+ * never changes while the step is in the history (the history only appends,
+ * drops redo steps, replaces its last step with a new one, or folds old steps
+ * into its start), so a step is measured once: when it is made, or by one
+ * replay when a stored draft is resumed. Replaying on every edit cost about
+ * 100 ms per keystroke at 100 steps.
+ */
+function historySchema(state: HistoryState, known: WeakMap<readonly Json[], string>): string {
+  let version = requiredSchemaVersion(state.start).version;
+  if (!state.entries.every((e) => known.has(e))) {
+    let content = state.start;
+    for (const entry of state.entries) {
+      const r = applyCommands(content, entry, { channel: "editor" });
+      if (r.status === "rejected") return SCHEMA; // can't happen for a replayable history; fall back to the widest stamp
+      content = r.content;
+      known.set(entry, requiredSchemaVersion(content).version);
+    }
   }
+  for (const entry of state.entries) version = higher(version, known.get(entry)!);
   return version;
 }
 
@@ -242,11 +255,14 @@ function session(host: SessionHost, init: Start): RecipeSession {
       onStatus: () => notify(),
     });
   let autosave = makeAutosave(init.sequence);
+  const known = new WeakMap<readonly Json[], string>();
+  // A resumed draft's steps are measured now, while the recipe opens, not on the first keystroke.
+  if (init.history.state.entries.length > 0) historySchema(init.history.state, known);
 
   const same = (a: Content, b: Content) => canonicalize(a as Json) === canonicalize(b as Json);
   const draftNow = () => {
     const s = history.state;
-    return { recipe_id: init.recipeId, base_revision: base, schema_version: historySchema(s), content: history.content, history_start: s.start, history: s.entries, applied: s.applied, updated_at: iso() };
+    return { recipe_id: init.recipeId, base_revision: base, schema_version: historySchema(s, known), content: history.content, history_start: s.start, history: s.entries, applied: s.applied, updated_at: iso() };
   };
   const changed = (kind: "typing" | "discrete") => {
     edited = true;
@@ -291,6 +307,9 @@ function session(host: SessionHost, init: Start): RecipeSession {
       if (busy()) return { status: "busy" };
       const r = options.field === undefined ? history.edit(commands) : history.edit(commands, { coalesce: options.field, at: now() });
       if (r.status === "rejected") return { status: "rejected", diagnostics: r.diagnostics };
+      // The step just made or joined is the last one, and its state is the content now.
+      const entries = history.state.entries;
+      known.set(entries[entries.length - 1]!, requiredSchemaVersion(history.content).version);
       changed(options.field === undefined ? "discrete" : "typing");
       return { status: "applied" };
     },
