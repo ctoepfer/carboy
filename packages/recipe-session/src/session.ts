@@ -148,8 +148,14 @@ export interface DraftOffer {
   readonly updated_at: string;
   /** Undo steps in effect in the draft. */
   readonly applied: number;
-  /** Set when the draft can't be resumed (damaged, or its history no longer replays). It can still be discarded. */
+  /** Set when the draft can't be resumed (damaged, written by a newer version, or its history no longer replays). It can still be discarded. */
   readonly unreadable?: string;
+  /**
+   * Set when the draft was written by a newer version at this schema version.
+   * The draft is kept unchanged until the user discards it, so it can be
+   * recovered by opening the recipe in a version that reads this schema.
+   */
+  readonly newerSchema?: string;
 }
 
 /** Unsaved work left by an earlier run, for the recovery offer at startup. */
@@ -168,11 +174,14 @@ export async function openRecipe(host: SessionHost, recipeId: string): Promise<O
   const { library } = host;
   let stored: StoredDraft | undefined;
   let unreadable: string | undefined;
+  let newerSchema: string | undefined;
   try {
     stored = await library.openDraft(recipeId);
   } catch (e) {
     if (!(e instanceof LibraryError) || e.code !== "unreadable-draft") throw e;
     unreadable = e.message;
+    const details = e.details as { reason?: unknown; schema_version?: unknown } | undefined;
+    if (details?.reason === "newer-schema" && typeof details.schema_version === "string") newerSchema = details.schema_version;
   }
   const summary = (await library.drafts()).find((d) => d.recipe_id === recipeId);
   if (stored || summary) {
@@ -195,12 +204,13 @@ export async function openRecipe(host: SessionHost, recipeId: string): Promise<O
       updated_at: d.updated_at,
       applied: d.applied,
       ...(unreadable !== undefined ? { unreadable } : {}),
+      ...(newerSchema !== undefined ? { newerSchema } : {}),
     };
     return {
       status: "draft-found",
       draft: offer,
       async resume() {
-        if (!stored || !history) throw new LibraryError("unreadable-draft", offer.unreadable ?? "the draft can't be resumed", { recipe_id: recipeId });
+        if (!stored || !history) throw new LibraryError("unreadable-draft", offer.unreadable ?? "the draft can't be resumed", { recipe_id: recipeId, ...(newerSchema !== undefined ? { reason: "newer-schema", schema_version: newerSchema } : {}) });
         const baseRev = stored.base_revision === null ? null : await baseRevision(library, recipeId, stored.base_revision);
         return session(host, { recipeId, base: stored.base_revision, baseContent: baseRev?.content ?? null, baseSchema: baseRev?.schema ?? null, history, sequence: stored.sequence });
       },

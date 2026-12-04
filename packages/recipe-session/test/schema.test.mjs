@@ -19,8 +19,8 @@ const attenuation = [{ op: "set_ingredient_property", ingredient: YEAST, propert
 const note = (i) => [{ op: "add_note", id: `0192f3a0-0000-7000-8000-${String(900 + i).padStart(12, "0")}`, text: `note ${i}` }];
 
 /** A library holding one recipe saved at schema 0.3, with a yeast and no 0.4 members. */
-async function recipeAt03() {
-  const library = createLibrary(memoryStore());
+async function recipeAt03(store = memoryStore()) {
+  const library = createLibrary(store);
   const content = applyCommands(emptyTemplate("beer", "Pale ale"), [{ op: "add_ingredient", id: YEAST, kind: "culture", name: "Ale yeast" }], { channel: "editor" }).content;
   await library.save(createRevision({ schema_version: "0.3", recipe_id: RECIPE, revision_id: V03, parents: [], created_at: "2026-11-24T12:00:00.000Z", origin: "user_edit" }, content));
   return library;
@@ -195,4 +195,30 @@ test("the draft's stamp follows the history: a new edit after undo drops the red
   resumed.edit(attenuation);
   await resumed.flush();
   assert.equal((await draft(library)).schema_version, "0.4");
+});
+
+test("a draft from a newer version is offered with that version, left unchanged when the user backs out, and can't be resumed here", async () => {
+  const store = memoryStore();
+  const library = await recipeAt03(store);
+  const s = await open(library);
+  s.edit(attenuation);
+  await s.flush();
+  // Stamp the stored draft as a newer version would have written it.
+  await store.transaction(async (tx) => {
+    const row = await tx.getDraft(RECIPE);
+    await tx.putDraft({ ...row, schema_version: "0.5", sequence: undefined });
+  });
+  const rows = async () => JSON.stringify(await store.transaction((tx) => tx.listDrafts()));
+  const before = await rows();
+  const offer = await openRecipe(host(library), RECIPE);
+  assert.equal(offer.status, "draft-found");
+  assert.equal(offer.draft.newerSchema, "0.5");
+  assert.match(offer.draft.unreadable, /newer than this version reads \(up to 0\.4\); it is kept unchanged/);
+  await assert.rejects(offer.resume(), (e) => e.code === "unreadable-draft" && e.details.reason === "newer-schema" && e.details.schema_version === "0.5");
+  assert.deepEqual((await recoverable(library)).map((d) => d.recipe_id), [RECIPE], "still listed for recovery");
+  // The user backs out: nothing is called. The saved recipe still opens, and the draft is untouched.
+  assert.equal((await library.open(RECIPE)).status, "editable");
+  const again = await openRecipe(host(library), RECIPE);
+  assert.equal(again.draft.newerSchema, "0.5");
+  assert.equal(await rows(), before, "the stored draft is byte-for-byte unchanged");
 });

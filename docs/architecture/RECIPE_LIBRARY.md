@@ -109,7 +109,12 @@ it from the UI (React, D-010):
   whether it is stale, and whether it can be read, plus `resume()` and
   `discard()`. `recoverable(library)` lists every draft for a startup offer.
   A damaged draft, or one whose history no longer replays, can be discarded
-  but not resumed.
+  but not resumed. A draft written by a newer version (a schema this build
+  doesn't read) is offered with `newerSchema`, the version it needs; the
+  library reports it as `unreadable-draft` with reason `newer-schema`, and
+  leaves it exactly as stored until the user discards it, so it can be
+  recovered in a version that reads it. Builds from before this rule report
+  only that the draft isn't valid; they also leave it unchanged.
 - **Saving** makes a revision from the current content and removes the draft in
   one transaction. Edits are refused (`busy`) while a save or a discard runs.
   A stale draft's save is refused (`stale-head`) and the draft kept; resolving
@@ -129,7 +134,9 @@ it from the UI (React, D-010):
   steps reach. So a 0.4-only field added to a 0.3 recipe survives a crash in
   the draft without upgrading the saved revision. One version covers the whole
   draft, so after undoing such an edit the draft stays at 0.4 while its redo
-  step holds the field; the save itself is at 0.3.
+  step holds the field; the save itself is at 0.3. Each undo step's schema is
+  measured once, when the step is made (or by one replay when a draft is
+  resumed), not on every edit.
 - **Undo survives saving and crashes:** it can reach back before a save, and the
   edits it makes are new unsaved changes. `discard` clears it.
 - The host passes `newId` and `now`; the session makes no ids and reads no
