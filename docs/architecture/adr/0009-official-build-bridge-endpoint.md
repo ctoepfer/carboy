@@ -1,8 +1,8 @@
 # ADR 0009: Official distribution and the hosted bridge endpoint
 
-- Status: Proposed — owner review of the wording. Implementation is checked
-  separately in Phase 13 (below)
-- Date: 2026-12-02
+- Status: Accepted 2026-12-03 (owner, after reviewing the wording).
+  Implementation is checked separately in Phase 13 (below)
+- Date: 2026-12-02 (accepted 2026-12-03)
 - Decision owner: Charles Toepfer
 
 ## Context
@@ -101,14 +101,15 @@ This ADR answers the second and leaves the first to the protocol.
   may use a local test endpoint, and how, stays open for Phase 13.
 - A build without a configured endpoint has no bridge entry.
 
-## Evidence required to accept
+## Acceptance
 
-- Owner review of this wording. Accepting the policy doesn't wait for the
-  sync client.
+Accepted 2026-12-03 on the owner's review of the wording. Accepting the
+policy didn't wait for the sync client; the criteria below are checked when
+it is built.
 
 ## Implementation acceptance criteria (Phase 13 sync client)
 
-Checked when the sync client is built, separately from accepting this ADR:
+Not yet checked: there is no sync client. Checked when it is built, separately from accepting this ADR:
 
 - The endpoint is read from the official release configuration, not from
   code.

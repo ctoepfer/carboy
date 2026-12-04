@@ -15,7 +15,7 @@ evidence needed to accept them.
 | [0006](0006-local-persistence.md) | SQLite with revisions stored as versioned JSON documents | Proposed — Phase 1/3 evidence |
 | [0007](0007-ai-integration-tiers.md) | AI integration tiers and the proposal boundary | Proposed — Phase 8 evidence |
 | [0008](0008-extension-model.md) | Extension model: data packs, external integrations, build-time modules | Accepted 2026-10-13 |
-| [0009](0009-official-build-bridge-endpoint.md) | Official distribution and the hosted bridge endpoint | Proposed — owner review of the wording |
+| [0009](0009-official-build-bridge-endpoint.md) | Official distribution and the hosted bridge endpoint | Accepted 2026-12-03 (Phase 13 implementation checks pending) |
 
 ## Template
 

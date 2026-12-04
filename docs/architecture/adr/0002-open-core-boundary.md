@@ -64,7 +64,7 @@ current connector requirements when Phase 13 starts.
   brand. The user-facing brand is set only in `identity/identity.json`
   ([NAMING.md](../NAMING.md)); trademark clearance for it is pending before
   Phase 6.
-- Which service the official build connects to: proposed in
+- Which service the official build connects to: decided in
   [ADR 0009](0009-official-build-bridge-endpoint.md).
 
 ## Consequences
