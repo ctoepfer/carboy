@@ -52,13 +52,22 @@ read; the original is still to be read and checked).
 - Narziss, L. (1992). *Die Bierbrauerei, Bd. II.* Enke. II:153–166, 313,
   325. (Water quantities, decoction, grain bill with a hot-volume factor.)
 - DeClerck, J. (1957/1994). *A Textbook of Brewing.* Vols. 1–2.
-  1:269–270, 1:392. (Infusion water, real degree of fermentation.)
+  1:269–270, 1:392. (Infusion water, real degree of fermentation; 1:392 is
+  cited by Holle in the section defining apparent degree of fermentation,
+  used by `fermentation.fg.apparent-attenuation`.)
 - Bamforth, C. W. (2002). *Standards of Brewing.* Brewers Publications.
   pp. 103–104. (Grain heat capacity, slaking heat.)
 - Singh, R. P. & Heldman, D. R. (2001). *Introduction to Food
   Engineering*, 3rd ed. p. 611. (Water density, i.e. shrinkage.)
 - Hough, J. S. (1994). *The Biotechnology of Malting and Brewing.* p. 115.
   (CO₂ yield from extract.)
+
+## Methods (to be read; not cited by Holle)
+
+- American Society of Brewing Chemists. *Methods of Analysis*, Beer-6,
+  Calculated Values (apparent and real degree of fermentation, original
+  extract). Subscription. Named as the primary to check the apparent-attenuation
+  definition behind `fermentation.fg.apparent-attenuation`.
 
 ## Culture genetics (to be read)
 

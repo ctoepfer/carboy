@@ -70,6 +70,16 @@ export function sgAtPlato(p: Decimal): Decimal {
   return interpolate(SG, p);
 }
 
+/** °P for an apparent SG 20/20 °C, interpolated, unrounded. `sg` within the table (1.00000 to 1.17874). */
+export function platoAtSg(sg: Decimal): Decimal {
+  return inverse(SG, sg);
+}
+
+/** True for an SG within the table (1.00000 to 1.17874). */
+export function sgInTable(sg: Decimal): boolean {
+  return sg.compare(SG[0]!) >= 0 && sg.compare(SG[MAX_INDEX]!) <= 0;
+}
+
 /**
  * True density at 20 °C (g/mL, Plato's Table 113 values) for a °P value,
  * interpolated. Used by the mass method; not a user-facing statistic.

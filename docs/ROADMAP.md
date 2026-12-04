@@ -31,8 +31,8 @@ in TypeScript and Python
 [RECIPE_FORMAT.md](architecture/RECIPE_FORMAT.md),
 [EDITOR_COMMANDS.md](architecture/EDITOR_COMMANDS.md)). Complete means the
 exit criteria are met. Deliberately later: statistics whose sources aren't
-accepted stay unavailable per D-006 (colour in SRM, IBU, ABV, FG, wine
-chemistry), proposals and rebasing come with the review queue, and brewconvert
+accepted stay unavailable per D-006 (colour in SRM, IBU, ABV, wine
+chemistry; FG has been an estimate since 2026-12-02, FQ6), proposals and rebasing come with the review queue, and brewconvert
 parity comes with the BeerXML port in Phase 4.
 
 **Phase 1, platform proof** continues alongside it: the throwaway spikes
@@ -132,6 +132,7 @@ Architecture decisions with lasting consequences also have an
 | D-006 | Beverage launch staging per BEVERAGE_SCOPE, gated per statistic: a statistic is enabled only when its formula has an accepted source and its fixtures pass | [BEVERAGE_SCOPE](product/BEVERAGE_SCOPE.md), [FORMULA_COVERAGE](architecture/FORMULA_COVERAGE.md#decisions) |
 | D-008 | macOS and iOS builds use hosted macOS CI runners | — |
 | ADR 0008 | Extension model: data-only packs, external integrations through published contracts, build-time modules later, no runtime code plugins; themes are data-only design tokens (light, dark, high contrast) | [ADR 0008](architecture/adr/0008-extension-model.md) |
+| D-010 | UI framework: React, for the first UI work (owner, 2026-11-24). Limited evidence: both candidates passed the same graph checks, 7/7; Svelte Flow exposed 16 focusable "Handle" controls, React Flow none. Doesn't decide the UI direction (D-035, UD1 after T12–T14) or the graph library (D-017) | [GRAPH_REPORT](../spikes/phase1/GRAPH_REPORT.md) |
 | D-023 | Usability rules U1–U12 are product requirements; UQ1–UQ11 decided (English first with localization built in; unit preferences independent of language; guided creation in 1.0; plain-text export; assistive-technology testers before 1.0) | [USABILITY.md §6](architecture/USABILITY.md#6-decisions-owner-2026-10-13) |
 | D-028 | CQ1 personal inventory deferred past the first release (contracts leave room); CQ2 BeerJSON a 1.0 target, not a blocker; CQ3 mead nutrients and CQ4 wine/cider sulfite in 1.0 | [BEVERAGE_SCOPE](product/BEVERAGE_SCOPE.md#launch-staging-d-006-cq3cq4-decided-2026-10-13), [INGREDIENT_CATALOG §5](architecture/INGREDIENT_CATALOG.md#5a-inventory-cq1-deferred) |
 | D-029 | RQ1: additional unit tokens `fraction`, `%`, `tbsp`, `tsp`, `Brix`, `degL`, `SRM`, `EBC`, `IBU`, `pH`; empirical scale conversions are formulas | [RECIPE_CORE §3](architecture/RECIPE_CORE.md#3-units) |
@@ -142,13 +143,14 @@ Architecture decisions with lasting consequences also have an
 | — | SQLite durability default: WAL with `synchronous=FULL`, pending measurement | [ADR 0006](architecture/adr/0006-local-persistence.md) |
 | ADR 0004 | Recipe Core and Recipe Format in pure TypeScript, kept in agreement with the Python implementations by a shared fixture suite (accepted 2026-10-13) | [ADR 0004](architecture/adr/0004-typescript-recipe-core.md) |
 | D-013 | "Carboy" is a permanent codename; the user-facing brand is configurable | [NAMING.md](architecture/NAMING.md) |
+| ADR 0009 | The official build connects only to the official hosted service: no endpoint in public source, the official release configuration supplies it, no runtime override in official release builds; in-app AI provider addresses stay configurable; forks make their own choices (accepted 2026-12-03; Phase 13 implementation checks pending) | [ADR 0009](architecture/adr/0009-official-build-bridge-endpoint.md) |
 | D-021 | The hosted connector is a separate lightweight service that runs the public Recipe Core in-process | [ADR 0002](architecture/adr/0002-open-core-boundary.md) |
 | D-022 | Schema version negotiation between devices and services | [RECIPE_SCHEMA §4](architecture/RECIPE_SCHEMA.md#4-schema-versioning) |
 | Q1, Q2, Q5, Q5b, Q9 | UUIDv7 identifiers; unit tokens and exact factors; timing points; stage per vessel; closed ingredient property table | [RECIPE_SCHEMA](architecture/RECIPE_SCHEMA.md) |
 | E1–E6 | Editor command decisions | [EDITOR_COMMANDS](architecture/EDITOR_COMMANDS.md#decisions) |
 | EQ1 | Editor command implementation choices accepted | [EDITOR_COMMANDS](architecture/EDITOR_COMMANDS.md#implementation-status-phase-2-2026-10-14) |
 | RQ2 | `mg` is a unit token | [RECIPE_CORE §3](architecture/RECIPE_CORE.md#rq2-mg-approved-2026-11-05) |
-| FQ5, FQ6 | Molecular SO₂ stays unavailable until a wine-condition source is read; FG may be predicted from stated attenuation as a labelled estimate (not implemented yet) | [FORMULA_COVERAGE](architecture/FORMULA_COVERAGE.md#decisions) |
+| FQ5, FQ6 | Molecular SO₂ stays unavailable until a wine-condition source is read; FG may be predicted from stated attenuation as a labelled estimate (enabled 2026-12-02 as `fermentation.fg.apparent-attenuation`) | [FORMULA_COVERAGE](architecture/FORMULA_COVERAGE.md#decisions) |
 | SQ1–SQ4 | Sync protocol decisions | [SYNC_PROTOCOL](architecture/SYNC_PROTOCOL.md#decisions) |
 | TQ1–TQ5 | AI tool surface decisions | [AI_TOOLS](architecture/AI_TOOLS.md#decisions) |
 | FQ1–FQ4 | Formula sourcing rules | [FORMULA_COVERAGE](architecture/FORMULA_COVERAGE.md#decisions) |

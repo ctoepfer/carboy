@@ -98,6 +98,7 @@ test("closed property table (Q9): only rows may appear in properties; unmapped h
       ["extract_yield", "fermentable+sugar", "fraction+%"],
       ["moisture", "fermentable+sugar", "fraction+%"],
       ["alpha_acid", "hop", "fraction+%"],
+      ["attenuation", "culture", "fraction+%"],
     ],
   );
   const c = beer();
