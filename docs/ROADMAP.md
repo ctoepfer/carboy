@@ -39,10 +39,20 @@ parity comes with the BeerXML port in Phase 4.
 under [`spikes/phase1/`](../spikes/phase1/README.md)
 ([SPIKE_PLAN.md](../spikes/phase1/SPIKE_PLAN.md)). The shell now runs in the iOS
 Simulator and starts on an Android emulator, and stages are spoken by Orca once
-exposed as buttons ([GRAPH_REPORT](../spikes/phase1/GRAPH_REPORT.md)). The shell (ADR 0003) is accepted for development (2026-11-25), with a
-signed, notarized macOS build as a Phase 6 release gate. Still open:
-persistence (ADR 0006, including the macOS kill-test hang), the graph library,
-and checks that need a person listening.
+exposed as buttons ([GRAPH_REPORT](../spikes/phase1/GRAPH_REPORT.md)). The
+shell ([ADR 0003](architecture/adr/0003-application-shell.md)) is accepted for
+development (2026-11-25), with a signed, notarized macOS build as a Phase 6
+release gate. Still open:
+
+- **touch on real devices:** no touch check has been run on a physical phone,
+  tablet or touch screen yet (ADR 0003 item 1);
+- **the phone caveats** recorded in ADR 0003
+  ([Evidence, item 2](architecture/adr/0003-application-shell.md#evidence-2026-11-25)):
+  the iPhone ran its check outside the app's usual data folder and ended with
+  an abort at exit, and neither phone has had a kill test;
+- persistence (ADR 0006, including the macOS kill-test hang);
+- the graph library;
+- checks that need a person listening.
 
 ## Goal
 

@@ -60,7 +60,7 @@ The evidence below comes from the throwaway Phase 1 spike shell
 
 | Item | State |
 |---|---|
-| 1. Graph on WebKitGTK and iOS WKWebView | **Open.** Automated runs pass on WebKitGTK and the iOS Simulator, with the provisional large recipe. Stage semantics solved for Orca ([GRAPH_REPORT](../../../spikes/phase1/GRAPH_REPORT.md)). Still open: a person listening to a screen reader, VoiceOver, a measured large recipe, touch |
+| 1. Graph on WebKitGTK and iOS WKWebView | **Open.** Automated runs pass on WebKitGTK and the iOS Simulator, with the provisional large recipe. Stage semantics solved for Orca ([GRAPH_REPORT](../../../spikes/phase1/GRAPH_REPORT.md)). Still open: a person listening to a screen reader, VoiceOver, a measured large recipe, touch on real devices (none checked yet) |
 | 2. Runs on all five targets | **Met for development, with caveats.** Desktops: Windows, macOS, and Linux pass in CI, and on a real machine of each the version 1 → 2 migration check passes 12/12 through the shell (at `2e91048`). The Recipe Library kill test passes 3/3 rounds on Linux and Windows; on macOS round 3 hangs (open under ADR 0006, below). Android: on a physical Nexus 5X (Android 8.1, API 27, WebView 138), save and reopen at `b28d334` (2026-11-11), and the session check at `4ac5873` (2026-11-24) — start 6/6, then reopen 12/12 after an app restart (draft offered, resumed with its undo history, saved, reopened clean) — both pass. iOS: on a physical iPhone 13 (iOS 27.0.1), the same session check at `4ac5873` passes, start 6/6 and reopen 12/12, with `fullfsync` 1. **iPhone caveats:** (a) the test database was in the app container's `Documents/` folder through `SPIKE_DATA_DIR`, not the app's usual data folder, because the test procedure's file copy had left `Library/Application Support` owned by root, where the app can't create files; (b) both launches ended with SIGABRT (signal 6) after writing their reports, not a clean exit; cause not established. The restarts on both phones followed the app's own exit; neither was a kill test |
 | 3. Signed macOS build | **Not met; release gate.** Not attempted: the build Mac has only a free Personal Team "Apple Development" identity, no Developer ID Application identity, and no notarization credentials (checked 2026-11-25) |
 
@@ -75,7 +75,7 @@ below turns against Tauri. It isn't accepted for release:
   be made to succeed, this ADR is revisited before Phase 6.
 - **Still open, and evidence that can still count against this shell:**
   item 1 (a person listening to a screen reader, VoiceOver, a measured large
-  recipe, touch); the macOS kill-test hang (round 3, ADR 0006); the iPhone's
+  recipe, touch on real devices); the macOS kill-test hang (round 3, ADR 0006); the iPhone's
   abort at exit and its run outside the usual data folder (item 2's caveats).
 
 This acceptance doesn't decide the UI framework (D-010), the UI direction
