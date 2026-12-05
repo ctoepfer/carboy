@@ -18,8 +18,12 @@ models with no interface yet. No catalog data ships until D-009 is decided. The
 Recipe Library ([`packages/recipe-library/`](../packages/recipe-library/),
 [RECIPE_LIBRARY.md](architecture/RECIPE_LIBRARY.md)) has its repository contract
 and in-memory and SQLite stores, now with draft storage for autosave (unsaved
-work kept apart from revisions, with its undo history); none of it is in the
-app yet. **Autosave timing and crash recovery in the app are not started.**
+work kept apart from revisions, with its undo history), and
+[`packages/recipe-session/`](../packages/recipe-session/) implements the
+headless editing session, crash recovery offer, and schema-version preservation
+on save; none of it is wired into an editor UI yet. **Editor screens, recipe
+list, and the recovery dialog are not started** (waiting on the UI direction,
+UD1).
 
 **Phase 2, Recipe Core, is complete** (2026-11-05): decimal arithmetic, units,
 canonical JSON and revision hashing, the formula registry and provenance,
@@ -161,8 +165,10 @@ Architecture decisions with lasting consequences also have an
 | EQ1 | Editor command implementation choices accepted | [EDITOR_COMMANDS](architecture/EDITOR_COMMANDS.md#implementation-status-phase-2-2026-10-14) |
 | RQ2 | `mg` is a unit token | [RECIPE_CORE §3](architecture/RECIPE_CORE.md#rq2-mg-approved-2026-11-05) |
 | FQ5, FQ6 | Molecular SO₂ stays unavailable until a wine-condition source is read; FG may be predicted from stated attenuation as a labelled estimate (enabled 2026-12-02 as `fermentation.fg.apparent-attenuation`) | [FORMULA_COVERAGE](architecture/FORMULA_COVERAGE.md#decisions) |
+| D-014 | AI proposals never auto-apply to unsaved drafts; `create_recipe` and assistant-submitted `import_recipe` land in a reviewable inbox and enter the active library only after explicit user acceptance; assistant-submitted imports preserve both Recipe Format source provenance and assistant submission attribution (decided 2026-12-04) | [AI_TOOLS](architecture/AI_TOOLS.md#decisions), [ADR 0007](architecture/adr/0007-ai-integration-tiers.md) |
 | SQ1–SQ4 | Sync protocol decisions | [SYNC_PROTOCOL](architecture/SYNC_PROTOCOL.md#decisions) |
-| TQ1–TQ5 | AI tool surface decisions | [AI_TOOLS](architecture/AI_TOOLS.md#decisions) |
+| TQ1–TQ5 | AI tool surface decisions (TQ2 resolved by D-014 above) | [AI_TOOLS](architecture/AI_TOOLS.md#decisions) |
+| TQ6 | Read-only catalog lookup tools (`search_catalog`, `get_catalog_item`) in the shared AI tool surface, separate from D-014 (decided 2026-12-04) | [AI_TOOLS](architecture/AI_TOOLS.md#decisions) |
 | FQ1–FQ4 | Formula sourcing rules | [FORMULA_COVERAGE](architecture/FORMULA_COVERAGE.md#decisions) |
 
 Proposed directions (not binding until accepted) are the Proposed ADRs and

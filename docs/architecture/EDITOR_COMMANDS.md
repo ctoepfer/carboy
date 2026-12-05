@@ -407,10 +407,10 @@ change later. Because those defaults are versioned, the template records
 the registry version used. The Phase 2 formula registry defines them;
 until then the defaults are Needs confirmation.
 
-A new AI-created recipe (Bridge `create_recipe`) is this template plus
-commands, stored as a root revision with envelope `origin: "ai_created"`.
-Whether it goes straight into the library marked unreviewed, or waits in
-an inbox, is D-014.
+A new AI-created recipe (`create_recipe`) is this template plus commands,
+stored as a root revision with envelope `origin: "ai_created"`. Under D-014
+(decided 2026-12-04), it waits in a reviewable inbox and enters the active
+library only after explicit user acceptance.
 
 ## 9. Stale proposals and rebasing (C5)
 
