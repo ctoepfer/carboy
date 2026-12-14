@@ -1,6 +1,6 @@
 # Multi-beverage fermentation design
 
-- Status: **Proposed research and design; no accepted decision, release change, or implementation.**
+- Status: **Proposed research and design**, merged as a proposal 2026-12-13. The owner decided scope (D-041), the statistic table (D-042), arithmetic (D-045), evidence (D-046), and research packs (D-047) ([Roadmap](../ROADMAP.md#accepted-decisions)). No release commitment is changed and nothing is implemented.
 - Date: 2026-12-13
 - Related: [Beverage scope](BEVERAGE_SCOPE.md), [Botanical bitterness](BOTANICAL_BITTERNESS_DESIGN.md), [Formula coverage](../architecture/FORMULA_COVERAGE.md), [Recipe Core](../architecture/RECIPE_CORE.md), [Ingredient catalog](../architecture/INGREDIENT_CATALOG.md), [AI tools](../architecture/AI_TOOLS.md), [Invariants](../architecture/INVARIANTS.md), [Roadmap](../ROADMAP.md).
 
@@ -121,9 +121,9 @@ Use the same validated editor commands and native revision rules. User selects a
 | 5 graph | Assess concurrency, shared vessel intervals, branch/blend and accessible alternative views |
 | 7 batches / learning | Measurement time series, sensory protocols, culture lineage, bench trials and calibration records |
 | 8 AI tiers | Shared public tool contract exposes only supported, typed read/preview/proposal capabilities; no remote engine |
-| 14 extensions | Validated extraction, acidification and enzymatic kinetics, additional beverage profiles and curated datasets. Target-driven adjustment has its own staging proposal ([PR #13](https://github.com/ctoepfer/carboy/pull/13)) |
+| 14 extensions | Validated extraction, acidification and enzymatic kinetics, additional beverage profiles and curated datasets. Target-driven adjustment has its own staging proposal ([TARGET_DRIVEN_RECIPE_DESIGN](TARGET_DRIVEN_RECIPE_DESIGN.md)). Under D-041 an additional beverage isn't tied to this phase: it can come earlier when that becomes practical without disrupting existing commitments |
 
-Prioritize measurement semantics and process representability over predictive models. Next: compare the actual native schema and graph requirements against representative wine, sake and kombucha fixture recipes; record gaps and explicit decisions before implementation. Kombucha launch placement is an open owner decision. Keep Phase 3 and Desktop 1.0 commitments intact. Do not add code scaffolding or new packages solely for this proposal.
+Prioritize measurement semantics and process representability over predictive models. Next: compare the actual native schema and graph requirements against representative wine, sake and kombucha fixture recipes; record gaps and explicit decisions before implementation. **D-041 (owner, 2026-12-13):** beer, wine, mead, cider and sake stay the five first-class beverages, and the architecture accommodates more. Kombucha is the first expansion candidate, starting with formulation, process recording and measured results; further beverages follow by implementation complexity, available scientific models and domain validation. No release placement is set for kombucha. Keep Phase 3 and Desktop 1.0 commitments intact. Do not add code scaffolding or new packages solely for this proposal.
 
 ## 11. Proposed acceptance criteria
 

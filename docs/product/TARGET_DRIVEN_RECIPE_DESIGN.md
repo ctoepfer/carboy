@@ -1,8 +1,8 @@
 # Target-driven recipe design and Fit to Style
 
-- Status: **Proposed, 2026-12-13.** Not a release commitment.
-- See [Recipe optimization architecture](../architecture/RECIPE_OPTIMIZATION.md), [UI Design](UI_DESIGN.md) (*Adjust to a target* is open decision UD12, proposed in PR #7), [Beverage Scope](BEVERAGE_SCOPE.md), [Editor Commands](../architecture/EDITOR_COMMANDS.md).
-- Related: [multi-beverage fermentation and botanical bitterness proposal, PR #12](https://github.com/ctoepfer/carboy/pull/12); it is not assumed merged.
+- Status: **Proposed, 2026-12-13**, merged as a proposal. The owner decided target storage (D-043) and solver placement and proposal form (D-044) ([Roadmap](../ROADMAP.md#accepted-decisions)). A single-target OG adjustment is a *candidate* after the basic editor works. Not a release commitment.
+- See [Recipe optimization architecture](../architecture/RECIPE_OPTIMIZATION.md), [UI Design](UI_DESIGN.md) (*Adjust to a target*, UD12), [Beverage Scope](BEVERAGE_SCOPE.md), [Editor Commands](../architecture/EDITOR_COMMANDS.md).
+- Related: [Multi-beverage fermentation design](MULTI_BEVERAGE_FERMENTATION_DESIGN.md), [Botanical bitterness](BOTANICAL_BITTERNESS_DESIGN.md).
 
 ## 1. Interaction model
 

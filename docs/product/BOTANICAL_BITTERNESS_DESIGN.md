@@ -1,6 +1,6 @@
 # Botanical Bitterness Modeling
 
-- Status: **Proposed research and product design; not an accepted decision.**
+- Status: **Proposed research and product design**, merged as a proposal 2026-12-13. The owner decided its evidence policy and naming (D-046) and pack distribution (D-047) ([Roadmap](../ROADMAP.md#accepted-decisions)). Nothing else here is accepted, scheduled, or implemented.
 - Date: 2026-12-13
 - Related: [Multi-beverage fermentation design](MULTI_BEVERAGE_FERMENTATION_DESIGN.md), [Beverage scope](BEVERAGE_SCOPE.md), [Formula coverage](../architecture/FORMULA_COVERAGE.md), [Ingredient catalog](../architecture/INGREDIENT_CATALOG.md).
 
@@ -24,7 +24,7 @@ A sensory comparison against a reference is a defensible research approach. The 
 | Overall sensory bitterness | Observed intensity matched to a hop reference series | eIBU (sensory observation) |
 | Bitterness character | Onset, persistence, quality, and distinct astringency | Defined sensory scales and descriptors |
 
-**eIBU** (equivalent IBU) is a provisional Carboy research term, not an ASBC/EBC unit, a chemical concentration, or an established industry standard. It is meaningful only with its reference protocol and beverage matrix. Consider using the user-facing label **Hop-equivalent sensory bitterness (experimental)** to avoid confusion. A native unit token, statistic identifiers, or scale definition must be explicitly approved before adoption. The existing `IBU` unit token (RQ1) is reserved for conventional bitterness; an experimental value is never stored with it.
+**eIBU** (equivalent IBU) is a provisional Carboy research term, not an ASBC/EBC unit, a chemical concentration, or an established industry standard. It is meaningful only with its reference protocol and beverage matrix. **Decided (D-046, owner, 2026-12-13):** eIBU stays as provisional shorthand for the user-facing name **Hop-equivalent sensory bitterness (experimental)**. It gets its own statistic identifier and scale, and the existing `IBU` unit token (RQ1), reserved for conventional bitterness, is never used for it. The identifier and the scale definition are still to be written and approved under the D-046 evidence pathway ([FORMULA_COVERAGE](../architecture/FORMULA_COVERAGE.md#decisions)) before adoption.
 
 An unhopped beer can be bitter. A measured instrumental reading is not necessarily zero in an unhopped beer. A hop-derived estimate, when applicable and supported, can be zero when no hop-derived bittering sources are present; unknown botanical contributions must not become zero. A recipe's overall bitterness must never silently fall back to its hop-only estimate.
 

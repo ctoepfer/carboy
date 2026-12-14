@@ -410,6 +410,11 @@ became timing points (Q5): `mash`, `sparge`, `boil`, `whirlpool`,
 (for example sake's moto and three-stage addition) are added with the
 beverage formulas.
 
+**Known 1.0 scope gap (recorded 2026-12-13).** Desktop 1.0 promises sake
+recipe and schedule recording, and the table has no sake kinds yet (moto,
+the three additions and the rest day). These rows are needed before 1.0
+even though no sake calculation is; they are sourced like any other row.
+
 > **Decided 2026-10-11 (owner): Q5, timing points, not stages.** The
 > stage-kind table has no `first_wort`, `flameout`, or `dry_hop` kinds:
 > - the `boil` row allows points `first_wort` (with `basis: "at_start"`)
@@ -497,6 +502,22 @@ changed.
 **Default display rule** (Lumina, `session.py` `_update_statistics_layers`):
 `declared`, else `imported_estimate`, else `calculated`. A recipe created
 in the app with nothing declared shows `calculated`.
+
+**Accepted, not yet implemented (owner, 2026-12-13).** Schema 0.4 is
+unchanged until a migration lands with compatibility fixtures:
+
+- **D-042, statistic table.** Statistic names become rows of a versioned
+  table: stable identifier, dimension, permitted units, applicable
+  beverages, allowed layers, measurement methods, and required bases.
+  Unrecognised imported statistics are kept losslessly and never take part
+  in a calculation. Detection limits and time series belong to the batch
+  schema (§10).
+- **D-043, target layer.** A desired outcome gets its own layer, so
+  calculated, declared, imported, measured, and target values stay
+  distinguishable. It leaves room for exact values, ranges, tolerances, and
+  priorities. Style ranges are external guidance, not targets. The
+  migration doesn't reinterpret existing `declared` values as targets.
+  Until it lands, the `declared` row above still describes what files hold.
 
 ## 9. Derived
 
