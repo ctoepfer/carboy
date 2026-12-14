@@ -8,9 +8,24 @@
 
 Support three ways to design the same recipe: edit ingredients/process and calculate forward; change a desired result and propose input changes; fit a recipe to a versioned style or user profile. The latter two are the same constrained inverse problem. A single-target adjustment is the smallest useful slice, not a separate engine.
 
-A provisional public `recipe-optimizer` module consumes Recipe Core and Editor Commands; Core remains independent of optimizer, UI, storage, service and AI. No new package until scheduled. The optimizer is a pure, bounded operation over an immutable recipe snapshot and explicit request. It never writes storage, recipe content, calculated values, measured batch history, catalog facts or equipment profiles. It returns typed absolute edit commands, validated candidate results, a semantic diff and explanation. The editor applies an accepted candidate as one transaction. This preserves E1 (no overriding calculated values), C9 (no invented values) and D-006/FQ1.
+Where the solver lives is open (§1a). Either way it is public, Core stays independent of UI, storage, service and AI, and no new package appears until the work is scheduled. The optimizer is a pure, bounded operation over an immutable recipe snapshot and explicit request. It never writes storage, recipe content, calculated values, measured batch history, catalog facts or equipment profiles. It returns typed absolute edit commands, validated candidate results, a semantic diff and explanation. The editor applies an accepted candidate as one transaction. This preserves E1 (no overriding calculated values), C9 (no invented values) and D-006/FQ1.
 
 Do not overload the existing AI proposal author kind or assume the reserved E4 user proposal mechanism is available: local optimizer preview is transient editor state, not an AI inbox item. AI-submitted changes use the established proposal contract and review workflow separately.
+
+## 1a. Relation to existing contracts (checked 2026-12-13)
+
+| Existing contract | What it already says | Consequence |
+|---|---|---|
+| E1 ([EDITOR_COMMANDS](EDITOR_COMMANDS.md#decisions)) | Nobody writes the calculated layer; a user who disagrees states a `declared` value | Editing a shown statistic opens an adjustment, never an overwrite. Unchanged by this proposal |
+| UD11, UD12 ([UI_DESIGN §8](../product/UI_DESIGN.md#8-open-decisions); UD11–UD13 proposed in PR #7) | *Adjust to a target* is enabled per statistic only after its formula is accepted (D-006) and its adjustment policy is written and accepted; always a previewed diff applied as one undoable change | This proposal is the architecture behind UD12; it adds no earlier enablement |
+| `scale_recipe` ([RECIPE_CORE §7a](RECIPE_CORE.md#7a-scaling-policy-v1-2026-10-14)) | The only existing inverse-style operation is a pure Recipe Core function (`scaleRecipe`) expanded by an Editor Commands macro | Precedent for where a single-target solver can live (option A below) |
+| Macros on rebase ([§5.8](EDITOR_COMMANDS.md#58-macros), [§9](EDITOR_COMMANDS.md#9-stale-proposals-and-rebasing-c5)) | A macro is recomputed on every application, so a rebased proposal re-expands against the new base | A recorded *adjust* macro would silently re-solve on rebase. This proposal prefers absolute commands plus a recorded request; which one a proposal carries is an open decision |
+| Statistics layers ([RECIPE_SCHEMA §8](RECIPE_SCHEMA.md#8-statistics-layers)) | `declared` holds "the source's stated value, or one the user typed as a target" | Targets are currently stored as declared values. Splitting design intent from claims (§2) is a schema decision, not something this proposal can assume |
+| Enabled formulas ([FORMULA_COVERAGE](FORMULA_COVERAGE.md#implemented-in-recipe-core-2026-10-13)) | Enabled: OG (mass method), MCU colour, SG ⇄ °P, FG estimate from stated attenuation, SO₂ released, YAN added. IBU, SRM and ABV are parity references only | The first single-target slice can only target OG, by changing permitted fermentable amounts. An IBU slider waits for an accepted IBU source |
+
+**Where the solver lives (open).** Option A: solver functions in Recipe Core beside `scaleRecipe`, pure and dependency-free, with the editor applying their absolute commands. Option B: a separate public module consuming Recipe Core and Editor Commands. Recommendation: A for the single-target slice, because it needs no search library and keeps one engine (invariant 6). Revisit B only if multi-target search needs code or dependencies that would burden Recipe Core's portability. Neither creates a package before the work is scheduled.
+
+**Capability registry.** Prefer a read-only view derived from the tables that already exist (the formula registry, the stage-kind table, and a future statistic table) over a separately maintained registry that could drift from them.
 
 ## 2. Distinguish intent from fact
 
@@ -81,7 +96,7 @@ Proposed test cases (independent numeric fixtures and deterministic command/diff
 5. Contradictory locks yield infeasible/no-solution-found; no silent unlock.
 6. Missing alpha acid, formula, style version, bounds or result lock produces correct diagnostics; no zero fallback.
 7. Stale preview after user edit or formula version change cannot apply; undo/redo atomic.
-8. Same input and budget produces same output across desktop/mobile/Bridge engines; cancellation does not mutate.
+8. Same input and budget produce the same output on every platform and in the Bridge, which run the one public engine (invariant 6); cancellation does not mutate.
 9. Wine blending with compatible concentration units; reject linear pH or incompatible TA basis.
 10. Sake ratio target permitted when sourced; OG/FG ABV unsupported.
 11. Kombucha initial formulation allowed when validated; final pH, alcohol/safety not predicted without approved models.
