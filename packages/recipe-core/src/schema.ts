@@ -1,11 +1,12 @@
 import { isObject } from "./provenance.js";
+import { propertyRow } from "./properties.js";
 
 // Schema versions (RECIPE_SCHEMA §4; D-022). MINOR changes are additive, so
 // every optional member or enum value records the MINOR that introduced it.
 // "Write at X" means: check the content uses nothing newer than X, then
 // stamp X. No content is ever converted between MINORs.
 
-export const SCHEMA_VERSION = { major: 0, minor: 3 } as const;
+export const SCHEMA_VERSION = { major: 0, minor: 4 } as const;
 
 /** Oldest MINOR of the current MAJOR this build can still write. */
 const OLDEST_MINOR = 1;
@@ -58,6 +59,16 @@ export function requiredSchemaVersion(content: unknown, base = "/content"): { ve
         if (a.minor <= OLDEST_MINOR || ing[a.member] === undefined) continue;
         uses.push({ path: `${base}/ingredients/${i}/${a.member}`, version: `${SCHEMA_VERSION.major}.${a.minor}` });
         minor = Math.max(minor, a.minor);
+      }
+      // 0.4 and later: ingredient property rows (properties.ts `minor`).
+      const props = ing["properties"];
+      if (isObject(props) && typeof ing["kind"] === "string") {
+        for (const name of Object.keys(props)) {
+          const row = propertyRow(ing["kind"], name);
+          if (!row?.minor || row.minor <= OLDEST_MINOR) continue;
+          uses.push({ path: `${base}/ingredients/${i}/properties/${name}`, version: `${SCHEMA_VERSION.major}.${row.minor}` });
+          minor = Math.max(minor, row.minor);
+        }
       }
     });
   }

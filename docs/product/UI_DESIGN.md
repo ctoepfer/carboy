@@ -130,8 +130,9 @@ revision it was written against, its stated reason (shown as written, U12),
 the same diff, and *Accept* / *Reject*. Acceptance is all or nothing (E3).
 While your own draft has unsaved changes, *Accept* is unavailable and says why;
 rebasing and stale proposals follow EDITOR_COMMANDS §9 and need their own
-screens later. Whether AI may write into an unsaved draft is D-014; this model
-assumes it may not.
+screens later. Under D-014 (decided 2026-12-04), AI proposals never auto-apply
+to an unsaved draft, and AI-created recipes and assistant-submitted imports
+wait in a reviewable inbox until accepted.
 
 ### 3.4 What this assumes about autosave and recovery
 
@@ -509,12 +510,14 @@ Windows). Everything else can also be scripted, and partly is.
 | UD13 | Process temperature timeline (§3.8): which phase, and is dragging included? | The view and click or keyboard editing with the Phase 4 editor (the commands exist). Dragging with the Phase 5 graph work. An inline SVG needs no chart or graph library |
 
 **Decided elsewhere:** D-010, the UI framework: React (owner, 2026-11-24; see
-the introduction for the evidence and its limits).
+the introduction for the evidence and its limits); D-014 (2026-12-04: AI
+proposals never auto-apply to unsaved drafts; AI-created recipes and
+assistant-submitted imports wait in a reviewable inbox until accepted).
 
 **Not decided here and still open elsewhere:** D-017 graph
 library, UQ2 message format, RECIPE_SCHEMA Q4 (whether layout edits make
-revisions), D-014 (AI writing into drafts), D-015 (list-only 1.0), and the
-autosave and recovery design.
+revisions), D-015 (list-only 1.0), and the
+autosave and recovery UI design.
 
 ## 9. Status of the work
 

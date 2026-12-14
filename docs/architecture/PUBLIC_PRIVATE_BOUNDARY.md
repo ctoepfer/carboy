@@ -21,6 +21,11 @@ carboy (public)          ──never depends on──▶  carboy-bridge
 - The application may contain an **optional public Bridge client** that speaks
   the public Bridge protocol. The application works fully when the Bridge is
   not installed, not configured, or unreachable.
+- The public protocols let others build compatible services for their own
+  clients and forks. The official build connects only to the official hosted
+  service, and public source has no endpoint configured
+  ([ADR 0009](adr/0009-official-build-bridge-endpoint.md); see
+  [Forks](#forks-and-their-bridge-behaviour)).
 - The Bridge reuses the public Recipe Core in-process. It never implements a
   second recipe model, validator, or calculation engine.
 - Private implementation details (account system, billing, infrastructure,
@@ -53,6 +58,31 @@ security.
   commands, validated by Recipe Core and accepted by the user. They never
   silently mutate a recipe.
 - A lapsed subscription never blocks export of a user's recipes.
+
+## Forks and their bridge behaviour
+
+The official build of this application connects only to the official hosted
+service. That is a choice about the official build, not a restriction on
+anyone else. The sync and bridge protocols are public, and the code is
+licensed under Apache-2.0. A fork may change its own bridge behaviour: remove
+it, point it at a compatible service its maintainers run, or let its users
+choose a service.
+
+Two separate things apply to a fork, and they shouldn't be confused:
+
+- **The licence.** Apache-2.0's redistribution conditions apply as written:
+  include a copy of the licence, keep the existing copyright, patent,
+  trademark and attribution notices and the NOTICE attribution, and mark
+  changed files. The licence doesn't grant use of the project's trademarks
+  beyond describing where the work came from (Apache-2.0 §6).
+- **Branding (a proposed policy, not yet published).** Its goal is that
+  unofficial builds and services identify themselves clearly as unofficial
+  and don't imply that they are official releases, the official service, or
+  endorsed by the project. It is a trademark policy, not a condition of the
+  code licence, and its wording is still under review.
+
+Using the official hosted service is governed by that service's accounts and
+terms, whichever client connects.
 
 ## How the Bridge consumes the public code
 

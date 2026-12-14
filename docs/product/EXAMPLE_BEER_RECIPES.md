@@ -14,7 +14,7 @@ Under the formula gate ([D-006](../ROADMAP.md#accepted-decisions), [FORMULA_COVE
 | Figure here | Method named here | In Carboy today |
 |---|---|---|
 | OG | Points per pound per gallon, with the stated efficiencies | Not this method. Carboy's enabled OG uses mass-based extract, with different inputs, so it needn't match. The points method is a parity reference only |
-| FG | Stated apparent attenuation | **Not enabled.** An estimate from attenuation is approved (FQ6) but not implemented |
+| FG | Stated apparent attenuation, on SG points | **Enabled as an estimate** (FQ6, 2026-12-02), in Holle's °P form from Carboy's own OG. For one attenuation figure the °P form gives an FG a few tenths of a point lower, so the figures here needn't match |
 | ABV | (OG − FG) × 131.25 | **Not enabled** (parity reference only) |
 | IBU | Tinseth | **Not enabled** (parity reference only) |
 | SRM | Morey | **Not enabled** (parity reference only). MCU is enabled, and it isn't SRM |

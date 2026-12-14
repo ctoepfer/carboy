@@ -62,8 +62,13 @@ export function applyCommands(base: Content, commands: readonly unknown[], optio
     }
   }
 
-  // Validate the complete result; intermediate states may be invalid.
-  const issues = validateContent(work, "");
+  // Validate the complete result; intermediate states may be invalid. It must
+  // also be expressible at the requested schema version (write at X), e.g. a
+  // property row newer than that MINOR.
+  const issues = [
+    ...validateContent(work, ""),
+    ...checkSchemaVersion(work, version, "").map((v) => ({ code: v.code, path: v.path, message: v.message })),
+  ];
   if (issues.length > 0) {
     return {
       status: "rejected",

@@ -27,11 +27,14 @@ editor commands with rationale). All tiers use this same surface:
 **Proposal boundary** (all tiers):
 
 - AI writes only proposals: typed editor commands, never raw recipe JSON.
-  Two refinements under review with the AI Bridge plan (Bridge ADR B-0006):
-  a brand-new recipe built from commands applied to an empty template may
-  enter the library marked `ai_proposed` and "unreviewed" (it overwrites
-  nothing); and importing a recipe the user supplies (BeerXML or native) is
-  a parse path through Recipe Format labeled `imported`, not an AI write.
+  Two companion paths are defined in the shared tool contract
+  ([AI_TOOLS.md](../AI_TOOLS.md); D-014, decided 2026-12-04):
+  a brand-new recipe built from commands applied to an empty template
+  (`create_recipe`, `ai_proposed` provenance) and an assistant-submitted
+  file import (`import_recipe`, parsed by Recipe Format with its source
+  provenance preserved alongside `submitted_by: "ai"` in the review-queue
+  sidecar) both wait in a **reviewable inbox** and enter the active library
+  only after explicit user acceptance.
 - Recipe Core validates every command; invalid proposals are rejected with
   reasons and never partially applied.
 - The user reviews a diff (ingredients, process, recalculated results) and
@@ -42,8 +45,8 @@ editor commands with rationale). All tiers use this same surface:
 - API keys live in platform secret storage and never enter prompts, logs, or
   exports. Remote providers show a preview of what will be sent.
 
-Whether some proposals may auto-apply to an unsaved draft (still undoable) is
-open (D-014).
+AI proposals never auto-apply to an unsaved working draft (D-014, decided
+2026-12-04).
 
 ## Consequences
 

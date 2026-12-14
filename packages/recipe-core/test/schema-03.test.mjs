@@ -23,8 +23,8 @@ const codes = (c) => validateContent(c).map((i) => `${i.code} ${i.path}`);
 const measured = (value, unit) => ({ value, unit, provenance: { origin: "measured" }, measured_on: "2026-10-01" });
 const entered = (value, unit) => ({ value, unit, provenance: { origin: "manually_entered" } });
 
-test("the schema is at 0.3 and older content still writes at its own version", () => {
-  assert.deepEqual([SCHEMA_VERSION.major, SCHEMA_VERSION.minor], [0, 3]);
+test("the schema is at 0.4 and older content still writes at its own version", () => {
+  assert.deepEqual([SCHEMA_VERSION.major, SCHEMA_VERSION.minor], [0, 4]);
   assert.equal(requiredSchemaVersion(base()).version, "0.1");
   assert.deepEqual(checkSchemaVersion(base(), "0.1"), []);
 });

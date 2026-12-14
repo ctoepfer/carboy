@@ -50,7 +50,10 @@ diagnostics). Field names, paths, and codes are drafts.
 - HTTPS only. JSON bodies, UTF-8. Request and response bodies that contain
   revisions carry them byte-for-byte as stored; the client verifies each
   `content_hash` on receipt (RECIPE_SCHEMA §3).
-- The user enters (or picks) a **service base URL**. The client reads a
+- A client talks to one **service base URL**. The protocol doesn't specify
+  how a client obtains it; which services a build exposes is a property of
+  that build (the official build's rule is
+  [ADR 0009](adr/0009-official-build-bridge-endpoint.md)). The client reads a
   capabilities document at `{base}/sync/v0/capabilities`, which states:
   protocol versions supported, the schema version range the service can
   store and apply, size and batch limits, and the authorization server.

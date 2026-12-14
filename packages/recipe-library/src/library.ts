@@ -1,4 +1,4 @@
-import { checkSchemaVersion, isUuid, validateContent, type Content, type Json, type Revision } from "@carboy/recipe-core";
+import { SCHEMA_VERSION, checkSchemaVersion, isUuid, validateContent, type Content, type Json, type Revision } from "@carboy/recipe-core";
 import { readNative, writeNative, type ReadResult } from "@carboy/recipe-format";
 import { LibraryError, type Draft, type DraftRow, type DraftSummary, type LibraryStore, type RecipeRepository, type RecipeRow, type RecipeSummary, type RevisionRow, type RevisionSummary, type SaveResult, type StoredDraft, type StoreTransaction } from "./contract.js";
 
@@ -214,7 +214,27 @@ function draftRow(d: Draft): Omit<DraftRow, "sequence"> {
   };
 }
 
+/** A schema version newer than this build reads, or null. */
+function newerSchema(version: string): string | null {
+  const m = /^(0|[1-9]\d*)\.(0|[1-9]\d*)$/.exec(version);
+  if (!m) return null;
+  const major = Number(m[1]);
+  const minor = Number(m[2]);
+  return major > SCHEMA_VERSION.major || (major === SCHEMA_VERSION.major && minor > SCHEMA_VERSION.minor) ? version : null;
+}
+
 function readDraft(r: DraftRow, head: string | null): StoredDraft {
+  // A draft from a newer version is left exactly as stored: it can be recovered there, or discarded here.
+  if (newerSchema(r.schema_version)) {
+    const supported = `${SCHEMA_VERSION.major}.${SCHEMA_VERSION.minor}`;
+    throw new LibraryError("unreadable-draft", `the draft was written at schema ${r.schema_version}, newer than this version reads (up to ${supported}); it is kept unchanged and can be recovered in a version that reads ${r.schema_version}, or discarded here`, {
+      recipe_id: r.recipe_id,
+      sequence: r.sequence,
+      reason: "newer-schema",
+      schema_version: r.schema_version,
+      supported,
+    });
+  }
   let content: Content, history_start: Content, history: readonly (readonly Json[])[];
   try {
     content = JSON.parse(r.content) as Content;

@@ -9,7 +9,8 @@ import { checkBeverage, computed, unavailable, type Beverage, type FormulaDefini
 // rounding so Carboy can be compared with Lumina, and return `not-enabled`
 // unless the caller opts in. None is a user-facing formula until its source
 // is read (FORMULA_COVERAGE: Morey and Tinseth web-only; ABV needs a source;
-// FG from a culture's attenuation is open question FQ6).
+// FG from a culture's attenuation is `fermentation.fg.apparent-attenuation`,
+// FQ6, in Holle's °P form; this SG-point form stays a parity reference).
 //
 // Transcendental steps use Recipe Core's deterministic exp/pow (math.ts), so
 // results are the same on every engine.
@@ -51,7 +52,7 @@ export const FG_LUMINA: FormulaDefinition = {
   assumptions: [
     "OG as Lumina displays it (3 places)",
     "Attenuation is required: Lumina's default of 0.75 is not reproduced (port note 2)",
-    "Holle defines apparent attenuation in °P, not SG points; whether a culture's stated attenuation may predict FG is FQ6",
+    "Holle defines apparent attenuation in °P, not SG points; the enabled estimate (FQ6) is fermentation.fg.apparent-attenuation",
   ],
   inputs: [
     { name: "og", description: "Original gravity", units: ["SG"] },

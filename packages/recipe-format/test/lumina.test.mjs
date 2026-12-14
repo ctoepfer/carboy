@@ -113,3 +113,19 @@ test("floats become exact decimal strings of their shortest form", () => {
   assert.equal(decimalFromNumber(1.25e-7), "0.000000125");
   assert.equal(decimalFromNumber(1.5e21), "1500000000000000000000");
 });
+
+test("FQ6 on the owner's Schwarzbier: the stated FG stays imported, the yeast's attenuation stays unmapped, the estimate stays unknown", () => {
+  const [, fx] = dicts.find(([f]) => f === "ultimate-coffee-schwarzbier.json");
+  const { content } = fromLumina(fx.lumina, { newId: ids() });
+  // Lumina's BeerXML FG is a stated estimate, kept in its own layer.
+  assert.equal(content.statistics.fg.imported_estimate.value, "1.009");
+  assert.equal(content.statistics.fg.imported_estimate.provenance.origin, "imported");
+  // The yeast's attenuation is an imported field with no mapping yet: kept, never calculated from.
+  const yeast = content.ingredients.find((i) => i.kind === "culture");
+  assert.equal(yeast.properties?.attenuation, undefined);
+  const before = canonicalize(content);
+  const fg = calculateStatistics(content).statistics.fg;
+  assert.ok("unavailable" in fg, JSON.stringify(fg));
+  assert.equal(canonicalize(content), before);
+  assert.equal(content.statistics.fg.imported_estimate.value, "1.009");
+});

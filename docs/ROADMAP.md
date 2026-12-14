@@ -18,8 +18,12 @@ models with no interface yet. No catalog data ships until D-009 is decided. The
 Recipe Library ([`packages/recipe-library/`](../packages/recipe-library/),
 [RECIPE_LIBRARY.md](architecture/RECIPE_LIBRARY.md)) has its repository contract
 and in-memory and SQLite stores, now with draft storage for autosave (unsaved
-work kept apart from revisions, with its undo history); none of it is in the
-app yet. **Autosave timing and crash recovery in the app are not started.**
+work kept apart from revisions, with its undo history), and
+[`packages/recipe-session/`](../packages/recipe-session/) implements the
+headless editing session, crash recovery offer, and schema-version preservation
+on save; none of it is wired into an editor UI yet. **Editor screens, recipe
+list, and the recovery dialog are not started** (waiting on the UI direction,
+UD1).
 
 **Phase 2, Recipe Core, is complete** (2026-11-05): decimal arithmetic, units,
 canonical JSON and revision hashing, the formula registry and provenance,
@@ -31,17 +35,28 @@ in TypeScript and Python
 [RECIPE_FORMAT.md](architecture/RECIPE_FORMAT.md),
 [EDITOR_COMMANDS.md](architecture/EDITOR_COMMANDS.md)). Complete means the
 exit criteria are met. Deliberately later: statistics whose sources aren't
-accepted stay unavailable per D-006 (colour in SRM, IBU, ABV, FG, wine
-chemistry), proposals and rebasing come with the review queue, and brewconvert
+accepted stay unavailable per D-006 (colour in SRM, IBU, ABV, wine
+chemistry; FG has been an estimate since 2026-12-02, FQ6), proposals and rebasing come with the review queue, and brewconvert
 parity comes with the BeerXML port in Phase 4.
 
 **Phase 1, platform proof** continues alongside it: the throwaway spikes
 under [`spikes/phase1/`](../spikes/phase1/README.md)
 ([SPIKE_PLAN.md](../spikes/phase1/SPIKE_PLAN.md)). The shell now runs in the iOS
 Simulator and starts on an Android emulator, and stages are spoken by Orca once
-exposed as buttons ([GRAPH_REPORT](../spikes/phase1/GRAPH_REPORT.md)). Still
-open: the shell (ADR 0003), persistence (ADR 0006), the graph library, physical
-devices, and checks that need a person listening.
+exposed as buttons ([GRAPH_REPORT](../spikes/phase1/GRAPH_REPORT.md)). The
+shell ([ADR 0003](architecture/adr/0003-application-shell.md)) is accepted for
+development (2026-11-25), with a signed, notarized macOS build as a Phase 6
+release gate. Still open:
+
+- **touch on real devices:** no touch check has been run on a physical phone,
+  tablet or touch screen yet (ADR 0003 item 1);
+- **the phone caveats** recorded in ADR 0003
+  ([Evidence, item 2](architecture/adr/0003-application-shell.md#evidence-2026-11-25)):
+  the iPhone ran its check outside the app's usual data folder and ended with
+  an abort at exit, and neither phone has had a kill test;
+- persistence (ADR 0006, including the macOS kill-test hang);
+- the graph library;
+- checks that need a person listening.
 
 ## Goal
 
@@ -101,7 +116,7 @@ mobile, and the paid cloud connector. Their interfaces are anticipated early; no
 | 3 | Library, catalog, equipment profiles, recovery | 2 |
 | 4 | Direct editing, BeerXML port, import review, printing | 2, 3 |
 | 5 | Interactive process graph | 4 |
-| 6 | Desktop 1.0 and open-source launch | 1–5 |
+| 6 | Desktop 1.0 and open-source launch; release gate: a signed, notarized macOS build (ADR 0003) | 1–5 |
 | 7 | Batches, guided brewing, recipe improvement | 6 |
 | 8 | AI tiers 1–2: in-app assistant and local AI connector | 4, 6 |
 | 9 | BrewIO host integration and monitoring | 1, 7 |
@@ -138,18 +153,22 @@ Architecture decisions with lasting consequences also have an
 | D-030 | Cultures as organism → strain → product with separate functional groups and lineage; evidence with kind, certainty, stance; first-class negative relations, non-transitive equivalence; research data staged as unreviewed claims; no identity inferred from names or function | [INGREDIENT_CATALOG §8](architecture/INGREDIENT_CATALOG.md#8-culture-catalog-decisions-d-030-owner-2026-10-13) |
 | IQ1–IQ4 | Ingredient catalog: group/product hierarchy with `group_ref`; display; curated catalog plus data packs; start with cultures, hops, malt | [INGREDIENT_CATALOG §7](architecture/INGREDIENT_CATALOG.md#7-decisions-owner-2026-10-13) |
 | — | SHA-256 from `@noble/hashes` (vetted dependency), never implemented in-house; the content hash is integrity, not authentication | [RECIPE_CORE §5](architecture/RECIPE_CORE.md#5-canonical-json-and-the-content-hash) |
+| ADR 0003 | Tauri 2 shell with a web UI, accepted for development (2026-11-25); a signed, notarized macOS build is a Phase 6 release gate | [ADR 0003](architecture/adr/0003-application-shell.md) |
 | — | SQLite durability default: WAL with `synchronous=FULL`, pending measurement | [ADR 0006](architecture/adr/0006-local-persistence.md) |
 | ADR 0004 | Recipe Core and Recipe Format in pure TypeScript, kept in agreement with the Python implementations by a shared fixture suite (accepted 2026-10-13) | [ADR 0004](architecture/adr/0004-typescript-recipe-core.md) |
 | D-013 | "Carboy" is a permanent codename; the user-facing brand is configurable | [NAMING.md](architecture/NAMING.md) |
+| ADR 0009 | The official build connects only to the official hosted service: no endpoint in public source, the official release configuration supplies it, no runtime override in official release builds; in-app AI provider addresses stay configurable; forks make their own choices (accepted 2026-12-03; Phase 13 implementation checks pending) | [ADR 0009](architecture/adr/0009-official-build-bridge-endpoint.md) |
 | D-021 | The hosted connector is a separate lightweight service that runs the public Recipe Core in-process | [ADR 0002](architecture/adr/0002-open-core-boundary.md) |
 | D-022 | Schema version negotiation between devices and services | [RECIPE_SCHEMA §4](architecture/RECIPE_SCHEMA.md#4-schema-versioning) |
 | Q1, Q2, Q5, Q5b, Q9 | UUIDv7 identifiers; unit tokens and exact factors; timing points; stage per vessel; closed ingredient property table | [RECIPE_SCHEMA](architecture/RECIPE_SCHEMA.md) |
 | E1–E6 | Editor command decisions | [EDITOR_COMMANDS](architecture/EDITOR_COMMANDS.md#decisions) |
 | EQ1 | Editor command implementation choices accepted | [EDITOR_COMMANDS](architecture/EDITOR_COMMANDS.md#implementation-status-phase-2-2026-10-14) |
 | RQ2 | `mg` is a unit token | [RECIPE_CORE §3](architecture/RECIPE_CORE.md#rq2-mg-approved-2026-11-05) |
-| FQ5, FQ6 | Molecular SO₂ stays unavailable until a wine-condition source is read; FG may be predicted from stated attenuation as a labelled estimate (not implemented yet) | [FORMULA_COVERAGE](architecture/FORMULA_COVERAGE.md#decisions) |
+| FQ5, FQ6 | Molecular SO₂ stays unavailable until a wine-condition source is read; FG may be predicted from stated attenuation as a labelled estimate (enabled 2026-12-02 as `fermentation.fg.apparent-attenuation`) | [FORMULA_COVERAGE](architecture/FORMULA_COVERAGE.md#decisions) |
+| D-014 | AI proposals never auto-apply to unsaved drafts; `create_recipe` and assistant-submitted `import_recipe` land in a reviewable inbox and enter the active library only after explicit user acceptance; assistant-submitted imports preserve both Recipe Format source provenance and assistant submission attribution (decided 2026-12-04) | [AI_TOOLS](architecture/AI_TOOLS.md#decisions), [ADR 0007](architecture/adr/0007-ai-integration-tiers.md) |
 | SQ1–SQ4 | Sync protocol decisions | [SYNC_PROTOCOL](architecture/SYNC_PROTOCOL.md#decisions) |
-| TQ1–TQ5 | AI tool surface decisions | [AI_TOOLS](architecture/AI_TOOLS.md#decisions) |
+| TQ1–TQ5 | AI tool surface decisions (TQ2 resolved by D-014 above) | [AI_TOOLS](architecture/AI_TOOLS.md#decisions) |
+| TQ6 | Read-only catalog lookup tools (`search_catalog`, `get_catalog_item`) in the shared AI tool surface, separate from D-014 (decided 2026-12-04) | [AI_TOOLS](architecture/AI_TOOLS.md#decisions) |
 | FQ1–FQ4 | Formula sourcing rules | [FORMULA_COVERAGE](architecture/FORMULA_COVERAGE.md#decisions) |
 
 Proposed directions (not binding until accepted) are the Proposed ADRs and
