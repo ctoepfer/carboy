@@ -81,6 +81,8 @@ is in [`docs/architecture/OVERVIEW.md`](docs/architecture/OVERVIEW.md).
 | [PUBLIC_PRIVATE_BOUNDARY.md](docs/architecture/PUBLIC_PRIVATE_BOUNDARY.md) | What lives where; the dependency rule |
 | [NAMING.md](docs/architecture/NAMING.md) | Codename vs. brand vs. data identifiers |
 | [BIBLIOGRAPHY.md](docs/references/BIBLIOGRAPHY.md) | Sources for formulas and brewing data |
+| [MULTI_BEVERAGE_FERMENTATION_DESIGN.md](docs/product/MULTI_BEVERAGE_FERMENTATION_DESIGN.md) | Proposed shared fermentation models, measurements, sensory profiles and future beverage extensions |
+| [BOTANICAL_BITTERNESS_DESIGN.md](docs/product/BOTANICAL_BITTERNESS_DESIGN.md) | Proposed botanical bitterness measurement and experimental calibration |
 | [RECIPE_CORE.md](docs/architecture/RECIPE_CORE.md) | Recipe Core: numbers, units, quantities, precision policy, formulas, validation |
 | [RECIPE_FORMAT.md](docs/architecture/RECIPE_FORMAT.md) | The native file: canonical writing, verified reading, integration milestone |
 | [EDITOR_COMMANDS.md](docs/architecture/EDITOR_COMMANDS.md) | Typed edit commands: the only path that changes a recipe, and the AI proposal format |
