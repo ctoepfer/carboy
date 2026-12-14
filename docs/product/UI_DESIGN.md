@@ -1,6 +1,6 @@
 # Desktop UI Design Proposal v0
 
-- Status: **Proposed.** Open decisions UD1–UD10 (§8). UD3 is accepted (owner, 2026-11-24). UD11–UD13 are approved as design directions (owner, 2026-12-13), reconciled with D-042–D-045; they aren't implemented, and their usability tests are still to run. Nothing else here is accepted or implemented. Separately, the UI framework is decided: React (D-010, owner, 2026-11-24); that doesn't accept this proposal.
+- Status: **Proposed.** Open decisions UD1–UD10 (§8). UD3 is accepted (owner, 2026-11-24). UD11–UD13 are approved as design directions (owner, 2026-12-13), reconciled with D-042–D-045; they aren't implemented, and their usability tests are still to run. The §3.9 quantity and unit entry is in the prototype (2026-12-14), with its unit presets approved as UQ4a. UD12's OG adjustment policy is approved (owner, 2026-12-14; §3.7) but not implemented. Nothing else here is accepted or implemented. Separately, the UI framework is decided: React (D-010, owner, 2026-11-24); that doesn't accept this proposal.
 - Date: 2026-11-07
 - Decision owner: Charles Toepfer
 - Prototype: [`spikes/ui-prototype/`](../../spikes/ui-prototype/README.md) (throwaway; simulated behaviour labelled in the page)
@@ -249,7 +249,25 @@ It is enabled per statistic, only when both of these exist:
    doesn't guess one.
 
 The first candidate is **OG, by changing explicitly permitted fermentable
-amounts** (D-044), after the basic editor works. An IBU slider waits for an
+amounts** (D-044), after the basic editor works. Its policy was approved
+by the owner on 2026-12-14. Nothing is implemented yet, and the D-044
+sequence still applies. The brewer picks one of three methods:
+
+1. **Base fermentables.** Adjust the base fermentables the brewer has
+   explicitly permitted, and keep specialty ingredients as they are.
+2. **Proportional.** Scale the permitted fermentables together, so their
+   relative proportions stay the same.
+3. **Selected ingredients.** Adjust only the ingredients the brewer picks.
+
+The default scope is conservative. Batch volume, equipment properties,
+efficiency, ingredient identity, yeast, specialty ingredients and signature
+ingredients stay fixed unless the brewer explicitly permits a change.
+Ingredient specifications, attenuation and efficiency are never changed
+just to reach the value. Adjusting batch volume or dilution may come later.
+The solver uses only accepted forward calculations. Its preview shows every
+statistic the change affects and says which targets or constraints it
+couldn't meet. It returns absolute editing commands, applied as one
+undoable change. An IBU slider waits for an
 accepted IBU source and its policy (only bittering additions,
 proportionally? one chosen hop?). The solver is a pure Recipe Core function
 beside `scaleRecipe` ([RECIPE_OPTIMIZATION §1a](../architecture/RECIPE_OPTIMIZATION.md#1a-relation-to-existing-contracts-checked-and-decided-2026-12-13)).
@@ -346,8 +364,12 @@ not an independent brewer session; §9). When adding an ingredient, the
 single field labelled "Amount" was confusing. It didn't say whether it
 meant weight, volume or a count, or which units it took. The owner also
 looked for a way to change the default units and found none. This section
-is the next design iteration. It isn't in the prototype yet, and T14 is
-retested once it is.
+is the response.
+
+The owner approved the presets and overrides on 2026-12-14 (UQ4a). As of
+2026-12-14 the prototype has the quantity and unit controls and the
+*Measurement units* section, and its scripted checks pass (§6). T14 is
+retested with brewers on this version.
 
 **Quantity and unit are two controls**, grouped under the addition's name
 ("Amount of Cascade"):
@@ -369,7 +391,8 @@ retested once it is.
   brewing preset.
 - **Direct entry stays.** Typing "1.5 kg" into the quantity field sets the
   unit select to kilograms, for experienced users who type faster than
-  they pick. A unit that doesn't fit gives the existing message, which
+  they pick. Common spellings ("lbs", "gallons", "packets") are accepted
+  and mapped to the unit, in the way an importer maps aliases. A unit that doesn't fit gives the existing message, which
   names the dimension and the units that do fit.
 - **Examples and messages.** The hint gives an example in the default unit
   ("For example 11 lb"). Errors are linked to the field
@@ -386,25 +409,62 @@ apart from recipes (the Phase 3 preferences item) and independent of
 language (U9, UQ4):
 
 - **Presets: US brewing and Metric.** Choosing one fills every default
-  below, and the user can then override any of them individually. *Reset to
-  preset* clears the overrides.
-- **Defaults per dimension, with overrides per ingredient category** where
-  brewers mix units: grain and other fermentables, hops, additives (salts,
-  finings, nutrients), liquids (batch and water volumes), and temperature.
-  The US brewing preset gives pounds for grain, ounces for hops, grams for
-  additives, gallons for liquids and degrees Fahrenheit, as the owner
-  described mixed US practice. The Metric preset gives kilograms, grams,
-  grams, litres and degrees Celsius. Defaults for gravity, colour and
-  bitterness scales are not set here. Needs confirmation.
+  below, and the user can then override any of them individually. Once a
+  setting differs from the preset, the preset shows as **Custom**, with how
+  many settings differ and a note on each one that does. *Reset to
+  preset* clears the overrides. Named user presets may come later.
+- **Initial defaults (owner, 2026-12-14).** Ingredient categories set the
+  unit a new amount starts in. Measurements set the unit values are shown
+  in.
+
+  | Setting | US brewing | Metric |
+  |---|---|---|
+  | Grain and fermentables | lb | kg |
+  | Hops and botanicals | oz | g |
+  | Honey | lb | kg |
+  | Liquids | US gal | L |
+  | Salts and nutrients | g | g |
+  | Small additive quantities | mg | mg |
+  | Liquid cultures | mL | mL |
+  | Dry yeast | packets or g | packets or g |
+  | Temperature | °F | °C |
+  | Gravity | SG | SG |
+  | Wine sugar concentration | Brix | Brix |
+  | Beer colour | SRM | EBC |
+  | Bitterness | IBU | IBU |
+  | Pressure | psi | bar |
+  | Carbonation | volumes CO₂ | volumes CO₂ |
+  | Acidity | g/L | g/L |
+
+  Each setting offers only units of the dimensions it allows. Details that
+  still need confirmation:
+  - The prototype starts dry yeast at packets (Core token `package`), with
+    grams offered.
+  - Volumes of CO₂ isn't a Recipe Core unit yet.
+  - Which acid an acidity in g/L is expressed as.
+  - Which ingredient kinds use which category beyond the prototype's list
+    of types.
 - **Display only.** A preference sets the default unit for new entries and
   the unit values are *shown* in. It never changes a stored quantity, a
   revision or a content hash (U10, invariant 6). A recipe entered in
-  kilograms stays in kilograms when the preference says pounds. It is shown
-  converted and rounded for display, with the stored value one step away
-  (the inspector shows it as entered).
+  kilograms stays in kilograms when the preference says pounds. **Fields
+  you can edit always show the stored value and unit**, so editing never
+  rewrites a value through a conversion. Read-only places show your unit
+  beside the stored value, marked ≈ and rounded: for example the
+  inspector's "In your units: ≈ 0.90 oz (stored as 25.5 g)". Rounding
+  rules need confirmation.
+- **No conversion across dimensions.** Weight, volume and count never
+  convert into each other: honey in pounds is never shown in gallons, and
+  packets are never shown as grams. That would need data the recipe
+  doesn't have, such as density or the packet size.
+- **Scales convert only through an enabled formula.** Gravity, colour and
+  bitterness scales convert only through a versioned formula
+  (RECIPE_CORE §3). Until one is enabled, a value is shown in the unit it
+  was given, and the preference only sets the unit for new entries.
 
 This extends UQ4 ("per dimension, with regional defaults") with ingredient
-category overrides. It is proposed as **UQ4a** in USABILITY §6, not decided.
+category overrides. It is **UQ4a** in USABILITY §6, approved by the owner on
+2026-12-14.
 
 ## 4. Visual foundation
 
@@ -549,6 +609,29 @@ that made the page scroll sideways at 320 px. Reading the screenshots found two
 more: a clipped *Remove* column and a review line that didn't say which of three
 Cascade additions had changed.
 
+**Rechecked on 2026-12-14 on Linux** after the T14 iteration (§3.9). The
+script now also covers the T14 iteration:
+- quantity and unit grouped under the addition's name;
+- only the dimensions the ingredient allows;
+- a unit change that keeps the number and says so, and its undo;
+- the default unit following the preference, with an example in that unit;
+- typing "4 kg" setting the unit select;
+- an error linked to the quantity field;
+- storing the amount in the unit entered;
+- preset, override, *Custom* and *Reset to preset* by keyboard;
+- preferences remembered apart from recipes;
+- the inspector's "In your units" line;
+- a recipe's amounts and save state unchanged after a preference change.
+
+Results, with Playwright 1.60: Chromium 148 passes 83 of 83 checks and
+Firefox 150 passes 74 of 74 (axe runs only in Chromium). axe-core 4.13.0
+found no violations on any of the nine pages it scanned, including
+*Preferences* in its preset and *Custom* states. Reading the screenshots
+found three layout defects, all fixed:
+- the quantity and unit wrapped onto two lines in table rows;
+- unit names were doubled ("IBU (IBU)");
+- the *Type* select overflowed the dialog at 320 px.
+
 **Not checked:** WebKit (Playwright's WebKit needs system packages that
 weren't installed), any real webview (WebKitGTK, WKWebView, WebView2), macOS,
 Windows, any screen reader by ear, zoom and OS text size, forced colours, and
@@ -622,7 +705,7 @@ Windows). Everything else can also be scripted, and partly is.
 | UD9 | One recipe open at a time in 1.0; no tabs or multiple windows | Yes |
 | UD10 | Shortcut set (§2): Ctrl/Cmd+K, S, Z, Shift+Z, F6; no single-key shortcuts by default | Yes; shown in the palette, remappable later |
 | UD11 | Edit where it's shown (§3.7): every recipe value on screen opens its editor in place, everywhere in the interface | **Approved direction (owner, 2026-12-13).** Every value editable where it's shown, with the same field always in the list or inspector. To be added to the prototype and tested before Phase 4 |
-| UD12 | *Adjust to a target* for calculated statistics (§3.7): which inputs change, and when is it enabled? | **Approved direction (owner, 2026-12-13).** Per statistic, only with an enabled forward model (D-006 or D-045) and an accepted adjustment policy. Releasing a slider finalizes a reviewable preview; *Apply* makes one atomic, undoable change of absolute commands (D-044). First candidate: OG by permitted fermentable amounts, after the basic editor works. Targets live in their own layer (D-043) |
+| UD12 | *Adjust to a target* for calculated statistics (§3.7): which inputs change, and when is it enabled? | **Approved direction (owner, 2026-12-13).** Per statistic, only with an enabled forward model (D-006 or D-045) and an accepted adjustment policy. Releasing a slider finalizes a reviewable preview; *Apply* makes one atomic, undoable change of absolute commands (D-044). First candidate: OG by permitted fermentable amounts, after the basic editor works; its policy (three methods, conservative default scope) was approved 2026-12-14 (§3.7). Targets live in their own layer (D-043) |
 | UD13 | Process temperature timeline (§3.8): which phase, and is dragging included? | **Approved direction (owner, 2026-12-13).** The view and click or keyboard editing with the Phase 4 editor (the commands exist); optional dragging with the Phase 5 graph work. Kept beside the process graph and synchronized with it. An inline SVG needs no chart or graph library |
 
 **Decided elsewhere:** D-042 to D-045 (owner, 2026-12-13: statistic
@@ -645,12 +728,15 @@ started by it. The prototype is throwaway: it informs the real build and is
 not carried over. Editing in place (§3.7) and the temperature timeline (§3.8)
 aren't in the prototype yet, so T1–T14 don't cover them. UD11–UD13 are
 approved directions, not implementations: their usability tests come
-first, and UD12 also needs the D-042/D-043 schema migration.
+first, and UD12 also needs the D-042/D-043 schema migration. UD12's OG adjustment
+policy was approved on 2026-12-14 (§3.7); nothing is implemented yet.
 
 **T12–T14 (2026-12-13): still open.** No independent brewer session has
 been run, so UD1 is undecided. The owner walked through the three tasks as
 a design review, which doesn't count as brewer testing: T12 passed (stated
 and calculated statistics were told apart), T13 passed (quantity editing
 was satisfactory), and T14 found the add-ingredient "Amount" field
-confusing and no way to set default units. The response is §3.9; T14 is
-retested after the prototype has it.
+confusing and no way to set default units. The response is §3.9, which
+the prototype has had since 2026-12-14, with its scripted and axe checks
+passing (§6). T14 is retested with brewers on that version. Earlier T14
+runs count as a baseline.

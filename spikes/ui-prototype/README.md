@@ -22,7 +22,8 @@ browser) on Linux, Safari on macOS, and Edge on Windows. A browser is close to
 the webview but not the same; the real check repeats in the shell in Phase 4.
 
 *Reset sample data* in **Prototype controls** (bottom of the rail) starts
-over. Theme and density are remembered in the browser; nothing else is stored.
+over. Theme, density and measurement units are remembered in the browser;
+nothing else is stored.
 
 ## What is simulated
 
@@ -42,8 +43,13 @@ Marked in the page with a dashed *Simulated* badge or border:
   proposal, to show review. Nothing generated it.
 - **Catalog**: none (D-009). New ingredients are custom, with unknown
   properties.
+- **Measurement units** (*Preferences*): the US brewing and Metric presets
+  and the per-setting overrides are remembered in the browser, apart from
+  recipes. They set the unit a new amount starts in and the "In your
+  units" line in the inspector, rounded for display only. Stored amounts
+  are never changed.
 
-Not in the prototype: editing steps and timing, revision history, import,
+Not in the prototype: theme and density in Preferences (they stay in Prototype controls), editing steps and timing, revision history, import,
 scaling, equipment profiles, printing, guided creation.
 
 ## Sample data
@@ -74,9 +80,11 @@ and a synthetic long recipe for layout testing, labelled *do not brew*.
 PLAYWRIGHT_MODULE=/path/to/node_modules/playwright node spikes/ui-prototype/tools/check.js chromium,firefox
 ```
 
-Results on 2026-11-07 (Linux, Chromium 149, Firefox 150): 62 of 62 checks pass
-in both; axe-core 4.13.0 reports no violations. See UI_DESIGN.md §6 for what
-that does and doesn't cover.
+Results on 2026-12-14 (Linux, Playwright 1.60, Chromium 148 and Firefox 150),
+after the T14 iteration (UI_DESIGN.md §3.9): Chromium passes 83 of 83 checks
+and Firefox passes 74 of 74; axe runs only in Chromium. axe-core 4.13.0
+reports no violations. The Playwright version must match the browsers it
+has installed. See UI_DESIGN.md §6 for what that does and doesn't cover.
 
 ## Testing by hand
 
