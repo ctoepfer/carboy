@@ -519,6 +519,10 @@ unchanged until a migration lands with compatibility fixtures:
   migration doesn't reinterpret existing `declared` values as targets.
   Until it lands, the `declared` row above still describes what files hold.
 
+  The migration is proposed in
+  [STATISTICS_AND_TARGETS.md](STATISTICS_AND_TARGETS.md) (2026-12-14, for
+  review; not implemented).
+
 ## 9. Derived
 
 ```json
