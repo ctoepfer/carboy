@@ -1,8 +1,8 @@
 # Recipe optimization — architecture proposal
 
-- Status: **Proposed, 2026-12-13.** Not an accepted decision, schema change, implementation or release commitment.
+- Status: **Proposed, 2026-12-13**, merged as a proposal. The owner decided D-043 (target layer), D-044 (solver placement and proposal form) and D-045 (arithmetic) ([Roadmap](../ROADMAP.md#accepted-decisions)); §1a records what changed. Not a schema change, implementation or release commitment.
 - Related: [Recipe Core](RECIPE_CORE.md), [Recipe Schema](RECIPE_SCHEMA.md), [Editor Commands](EDITOR_COMMANDS.md), [Formula Coverage](FORMULA_COVERAGE.md), [Invariants](INVARIANTS.md), [AI Tools](AI_TOOLS.md), [Beverage Scope](../product/BEVERAGE_SCOPE.md), [Target-driven design](../product/TARGET_DRIVEN_RECIPE_DESIGN.md).
-- Companion research: public [multi-beverage fermentation and botanical bitterness proposal (PR #12)](https://github.com/ctoepfer/carboy/pull/12). That work is independently reviewable; this proposal does not require it to merge.
+- Companion research: [Multi-beverage fermentation design](../product/MULTI_BEVERAGE_FERMENTATION_DESIGN.md) and [Botanical bitterness](../product/BOTANICAL_BITTERNESS_DESIGN.md).
 
 ## 1. Purpose and boundary
 
@@ -12,18 +12,18 @@ Where the solver lives is open (§1a). Either way it is public, Core stays indep
 
 Do not overload the existing AI proposal author kind or assume the reserved E4 user proposal mechanism is available: local optimizer preview is transient editor state, not an AI inbox item. AI-submitted changes use the established proposal contract and review workflow separately.
 
-## 1a. Relation to existing contracts (checked 2026-12-13)
+## 1a. Relation to existing contracts (checked and decided 2026-12-13)
 
 | Existing contract | What it already says | Consequence |
 |---|---|---|
 | E1 ([EDITOR_COMMANDS](EDITOR_COMMANDS.md#decisions)) | Nobody writes the calculated layer; a user who disagrees states a `declared` value | Editing a shown statistic opens an adjustment, never an overwrite. Unchanged by this proposal |
 | UD11, UD12 ([UI_DESIGN §8](../product/UI_DESIGN.md#8-open-decisions); UD11–UD13 proposed in PR #7) | *Adjust to a target* is enabled per statistic only after its formula is accepted (D-006) and its adjustment policy is written and accepted; always a previewed diff applied as one undoable change | This proposal is the architecture behind UD12; it adds no earlier enablement |
 | `scale_recipe` ([RECIPE_CORE §7a](RECIPE_CORE.md#7a-scaling-policy-v1-2026-10-14)) | The only existing inverse-style operation is a pure Recipe Core function (`scaleRecipe`) expanded by an Editor Commands macro | Precedent for where a single-target solver can live (option A below) |
-| Macros on rebase ([§5.8](EDITOR_COMMANDS.md#58-macros), [§9](EDITOR_COMMANDS.md#9-stale-proposals-and-rebasing-c5)) | A macro is recomputed on every application, so a rebased proposal re-expands against the new base | A recorded *adjust* macro would silently re-solve on rebase. This proposal prefers absolute commands plus a recorded request; which one a proposal carries is an open decision |
-| Statistics layers ([RECIPE_SCHEMA §8](RECIPE_SCHEMA.md#8-statistics-layers)) | `declared` holds "the source's stated value, or one the user typed as a target" | Targets are currently stored as declared values. Splitting design intent from claims (§2) is a schema decision, not something this proposal can assume |
+| Macros on rebase ([§5.8](EDITOR_COMMANDS.md#58-macros), [§9](EDITOR_COMMANDS.md#9-stale-proposals-and-rebasing-c5)) | A macro is recomputed on every application, so a rebased proposal re-expands against the new base | A recorded *adjust* macro would silently re-solve on rebase. **Decided (D-044, 2026-12-13):** a proposal carries expanded absolute commands, with the original request kept as its rationale. A stale proposal is recalculated and reviewed again, never re-expanded |
+| Statistics layers ([RECIPE_SCHEMA §8](RECIPE_SCHEMA.md#8-statistics-layers)) | `declared` holds "the source's stated value, or one the user typed as a target" | Targets are currently stored as declared values. **Decided (D-043, 2026-12-13):** a distinct target layer, added by a schema migration that doesn't reinterpret existing declared values ([RECIPE_SCHEMA §8](RECIPE_SCHEMA.md#8-statistics-layers)). Until it lands, the first slice keeps its goal in a transient request (§2) |
 | Enabled formulas ([FORMULA_COVERAGE](FORMULA_COVERAGE.md#implemented-in-recipe-core-2026-10-13)) | Enabled: OG (mass method), MCU colour, SG ⇄ °P, FG estimate from stated attenuation, SO₂ released, YAN added. IBU, SRM and ABV are parity references only | The first single-target slice can only target OG, by changing permitted fermentable amounts. An IBU slider waits for an accepted IBU source |
 
-**Where the solver lives (open).** Option A: solver functions in Recipe Core beside `scaleRecipe`, pure and dependency-free, with the editor applying their absolute commands. Option B: a separate public module consuming Recipe Core and Editor Commands. Recommendation: A for the single-target slice, because it needs no search library and keeps one engine (invariant 6). Revisit B only if multi-target search needs code or dependencies that would burden Recipe Core's portability. Neither creates a package before the work is scheduled.
+**Where the solver lives (decided: option A, D-044, owner, 2026-12-13).** Option A: solver functions in Recipe Core beside `scaleRecipe`, pure and dependency-free, with the editor applying their absolute commands. Option B: a separate public module consuming Recipe Core and Editor Commands. Recommendation: A for the single-target slice, because it needs no search library and keeps one engine (invariant 6). Revisit B only if multi-target search needs code or dependencies that would burden Recipe Core's portability. Neither creates a package before the work is scheduled. The decision adds: the request and result contract (§3) is beverage-independent, so advanced optimization can move to a dedicated public module later; OG through explicitly permitted fermentable amounts is the first inverse candidate; any other target needs an enabled forward model and an accepted adjustment policy; an accepted adjustment applies atomically and is undoable; calculated values are never overwritten. Transparent arithmetic used by a solver (ratios, percentages, conversions) follows D-045 ([FORMULA_COVERAGE](FORMULA_COVERAGE.md#decisions)).
 
 **Capability registry.** Prefer a read-only view derived from the tables that already exist (the formula registry, the stage-kind table, and a future statistic table) over a separately maintained registry that could drift from them.
 
