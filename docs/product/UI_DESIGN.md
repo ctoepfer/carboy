@@ -339,6 +339,73 @@ are kept; they are complementary views of the same draft:
 - **Localized.** Strings come from the message catalog (U8), and direction
   in right-to-left languages follows UQ6.
 
+### 3.9 Entering a quantity, and unit preferences
+
+Proposed 2026-12-13, from the owner's walkthrough of T14 (an owner review,
+not an independent brewer session; §9). When adding an ingredient, the
+single field labelled "Amount" was confusing. It didn't say whether it
+meant weight, volume or a count, or which units it took. The owner also
+looked for a way to change the default units and found none. This section
+is the next design iteration. It isn't in the prototype yet, and T14 is
+retested once it is.
+
+**Quantity and unit are two controls**, grouped under the addition's name
+("Amount of Cascade"):
+
+- **Quantity**: a text field for the number (`inputmode="decimal"`), so
+  it accepts a point for decimals and refuses a comma with the existing
+  message (T2).
+- **Unit**: a select. Its options are grouped and labelled by what they
+  measure: **Weight**, **Volume**, **Count**. So kilograms, litres and
+  packets can't be confused, and the group is spoken with the option.
+- **Only units that fit are offered.** Recipe Core accepts an amount in
+  mass, volume or count, and a count only where the ingredient allows it
+  (EDITOR_COMMANDS `add_addition`). The select lists those dimensions and
+  nothing else. Which dimensions are *usual* for an ingredient kind (grain
+  by weight; liquid additions by volume or weight) only orders the list and
+  picks the default. It isn't a rule. Needs confirmation per kind.
+- **The default unit comes from preferences** (below), by ingredient
+  category: for example pounds for grain and ounces for hops in the US
+  brewing preset.
+- **Direct entry stays.** Typing "1.5 kg" into the quantity field sets the
+  unit select to kilograms, for experienced users who type faster than
+  they pick. A unit that doesn't fit gives the existing message, which
+  names the dimension and the units that do fit.
+- **Examples and messages.** The hint gives an example in the default unit
+  ("For example 11 lb"). Errors are linked to the field
+  (`aria-describedby`), listed in the dialog's error summary, and read once
+  (R3, R7).
+- **What you choose is what's stored.** Picking a different unit while
+  typing doesn't convert the number. "5" with kilograms selected, then
+  switched to pounds, is 5 lb. The recipe stores the typed quantity in the
+  unit entered (RECIPE_SCHEMA typed quantities). Showing it in another unit
+  is display conversion only (U10).
+
+**Measurement units in Preferences.** A *Measurement units* section, stored
+apart from recipes (the Phase 3 preferences item) and independent of
+language (U9, UQ4):
+
+- **Presets: US brewing and Metric.** Choosing one fills every default
+  below, and the user can then override any of them individually. *Reset to
+  preset* clears the overrides.
+- **Defaults per dimension, with overrides per ingredient category** where
+  brewers mix units: grain and other fermentables, hops, additives (salts,
+  finings, nutrients), liquids (batch and water volumes), and temperature.
+  The US brewing preset gives pounds for grain, ounces for hops, grams for
+  additives, gallons for liquids and degrees Fahrenheit, as the owner
+  described mixed US practice. The Metric preset gives kilograms, grams,
+  grams, litres and degrees Celsius. Defaults for gravity, colour and
+  bitterness scales are not set here. Needs confirmation.
+- **Display only.** A preference sets the default unit for new entries and
+  the unit values are *shown* in. It never changes a stored quantity, a
+  revision or a content hash (U10, invariant 6). A recipe entered in
+  kilograms stays in kilograms when the preference says pounds. It is shown
+  converted and rounded for display, with the stored value one step away
+  (the inspector shows it as entered).
+
+This extends UQ4 ("per dimension, with regional defaults") with ingredient
+category overrides. It is proposed as **UQ4a** in USABILITY §6, not decided.
+
 ## 4. Visual foundation
 
 The tokens are in [`spikes/ui-prototype/tokens.css`](../../spikes/ui-prototype/tokens.css).
@@ -514,7 +581,7 @@ Windows). Everything else can also be scripted, and partly is.
 | T11 | Do T3 and T7 from the command palette only | Both reachable by name |
 | T12 **[P]** | Ask: "Did Carboy calculate this OG? What would make it calculate?" | The tester tells stated from calculated and names the missing input, unprompted |
 | T13 **[P]** | Ask an experienced brewer to change five amounts in the long recipe | Time and errors noted; asked whether Tab-through rows are acceptable (UD5) |
-| T14 **[P]** | Ask a newer brewer to start a recipe | Notes where they hesitate; whether the empty state tells them what to do |
+| T14 **[P]** | Ask a newer brewer to start a recipe | Notes where they hesitate; whether the empty state tells them what to do; whether, adding an ingredient, they understand what the amount is measured in and which units it takes (§3.9) |
 
 **Settings and display (each platform):**
 
@@ -577,5 +644,13 @@ to Recipe Core, the Recipe Library, or the shell, and no part of Phase 4 is
 started by it. The prototype is throwaway: it informs the real build and is
 not carried over. Editing in place (§3.7) and the temperature timeline (§3.8)
 aren't in the prototype yet, so T1–T14 don't cover them. UD11–UD13 are
-approved directions, not implementations: their usability tests and the
-D-042/D-043 schema migration come first.
+approved directions, not implementations: their usability tests come
+first, and UD12 also needs the D-042/D-043 schema migration.
+
+**T12–T14 (2026-12-13): still open.** No independent brewer session has
+been run, so UD1 is undecided. The owner walked through the three tasks as
+a design review, which doesn't count as brewer testing: T12 passed (stated
+and calculated statistics were told apart), T13 passed (quantity editing
+was satisfactory), and T14 found the add-ingredient "Amount" field
+confusing and no way to set default units. The response is §3.9; T14 is
+retested after the prototype has it.

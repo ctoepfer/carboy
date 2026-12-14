@@ -308,7 +308,7 @@ this page; it doesn't change them.
 | Edit where it's shown: recipe values open their editor in place ([UI_DESIGN §3.7](../product/UI_DESIGN.md#37-edit-where-its-shown)) | 4 | Approved direction (UD11, UD12; 2026-12-13); not implemented | A native button per value; the same field in the list or inspector; slider always paired with a number field |
 | Process temperature timeline, editable ([UI_DESIGN §3.8](../product/UI_DESIGN.md#38-process-temperature-timeline)) | 4; dragging 5 (UD13) | Approved direction (2026-12-13); not implemented | Table equivalent; groups named, not colour only; non-drag editing first |
 | Command palette and shortcut reference | 4 | Planned | Every command by localized name; shortcuts remappable, single-key shortcuts can be turned off |
-| Preferences: language, units per dimension, theme, motion, density, shortcuts | 3–4 | Planned (Phase 3 "preferences stored separately") | Stored apart from recipes; never in hashes |
+| Preferences: language, units per dimension (presets and ingredient-category overrides proposed, UQ4a), theme, motion, density, shortcuts | 3–4 | Planned (Phase 3 "preferences stored separately") | Stored apart from recipes; never in hashes |
 | Validation messages and import review | 4 | Planned | Error summary with links to fields; codes rendered per locale |
 | Guided recipe creation for new brewers | 4 or 7 (UQ10) | Planned (product brief "guided creation") | Step-by-step, one decision per step, plain language |
 | Printable summary | 4 | Planned | Semantic HTML; prints in chosen language and units |
@@ -391,6 +391,15 @@ recommendations for UQ1–UQ11 are approved, with these clarifications:
 | UQ9 | Translation platform stays open until its decision gate (before Phase 6) |
 | UQ10 | **Guided recipe creation is in the first desktop release**, built on the existing editor command system |
 | UQ11 | Whether specific accessibility laws apply to the hosted commercial service needs separate review; no legal conclusion is recorded here or in any ADR. The app targets WCAG 2.2 AA regardless |
+
+**Proposed, not decided (2026-12-13): UQ4a.** UQ4's per-dimension unit
+preferences get overrides per ingredient category (grain and fermentables,
+hops, additives, liquids) and two presets, US brewing and Metric, so mixed
+practice works: pounds for grain, ounces for hops, grams for additives,
+gallons for liquids, Fahrenheit. Preferences set the default entry unit and
+the display unit only; stored quantities, revisions and hashes never change
+(U10). From the owner's T14 walkthrough; design in
+[UI_DESIGN §3.9](../product/UI_DESIGN.md#39-entering-a-quantity-and-unit-preferences).
 
 ## Evidence required to accept
 
