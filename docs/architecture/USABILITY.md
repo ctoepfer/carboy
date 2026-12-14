@@ -401,7 +401,21 @@ brewing and Metric, so mixed practice works:
 - Fahrenheit or Celsius, SRM or EBC, and psi or bar.
 
 Settings that differ from the chosen preset make it show as *Custom*. Named
-user presets may come later. Preferences set the default entry unit and the
+user presets may come later. Details decided on 2026-12-14:
+- dry yeast in packets when packaged, grams when bulk;
+- acidity always names its acid basis;
+- converted display values are rounded sensibly, marked ≈, and never
+  reduce stored precision;
+- volumes of CO₂ becomes a dedicated Recipe Core unit with documented
+  reference conditions.
+
+Three operations stay distinct:
+- entering a quantity;
+- converting an existing amount, which preserves the physical amount
+  within one dimension;
+- changing a display preference, which changes no data.
+
+See UI_DESIGN §3.9 and tasks T15–T18. Preferences set the default entry unit and the
 display unit only: stored quantities, revisions and hashes never change
 (U10). Each setting offers only the units its dimensions allow. Nothing
 converts mass to volume without the data that needs, and scales convert

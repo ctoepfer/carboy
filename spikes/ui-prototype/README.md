@@ -43,6 +43,8 @@ Marked in the page with a dashed *Simulated* badge or border:
   proposal, to show review. Nothing generated it.
 - **Catalog**: none (D-009). New ingredients are custom, with unknown
   properties.
+- **Converting an amount** uses Recipe Core's exact factors in floating
+  point, kept to nine significant figures. It is not Core's conversion.
 - **Measurement units** (*Preferences*): the US brewing and Metric presets
   and the per-setting overrides are remembered in the browser, apart from
   recipes. They set the unit a new amount starts in and the "In your
@@ -81,8 +83,8 @@ PLAYWRIGHT_MODULE=/path/to/node_modules/playwright node spikes/ui-prototype/tool
 ```
 
 Results on 2026-12-14 (Linux, Playwright 1.60, Chromium 148 and Firefox 150),
-after the T14 iteration (UI_DESIGN.md §3.9): Chromium passes 83 of 83 checks
-and Firefox passes 74 of 74; axe runs only in Chromium. axe-core 4.13.0
+after the conversion clarification (UI_DESIGN.md §3.9): Chromium passes 90 of
+90 checks and Firefox passes 81 of 81; axe runs only in Chromium. axe-core 4.13.0
 reports no violations. The Playwright version must match the browsers it
 has installed. See UI_DESIGN.md §6 for what that does and doesn't cover.
 

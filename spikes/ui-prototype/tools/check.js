@@ -104,20 +104,40 @@ function check(name, cond, extra = '') { if (!cond) failures++; console.log(`${c
     s = await waitStatus(/Redid/);
     check('Ctrl+Shift+Z redoes', (await page.inputValue(`[data-key="${casc15}"]`)) === '1', s);
 
-    // T14 (§3.9): quantity and unit are separate; changing the unit keeps the number.
+    // §3.9: quantity and unit are separate. On an existing amount, a unit of the same
+    // dimension converts (same physical amount); another dimension asks for a new quantity.
     const grp = await page.evaluate((k) => { const el = document.querySelector(`[data-key="${k}"]`); const g = el.closest('[role=group]'); return g && document.getElementById(g.getAttribute('aria-labelledby')).textContent; }, casc15);
     check('quantity and unit grouped under the addition name', /^Amount of Cascade/.test(grp || ''), grp);
     const hopGroups = await page.$$eval(`[data-key="${unitKey}"] optgroup`, (g) => g.map((x) => x.label));
-    check('hop units: weight and volume only, no count', hopGroups.join() === 'Weight,Volume', hopGroups.join());
+    check('hop units: weight converts, volume asks; no count', hopGroups.join() === 'Weight: converts, same amount,Volume: enter a new quantity', hopGroups.join());
     await page.focus(`[data-key="${unitKey}"]`);
     await page.selectOption(`[data-key="${unitKey}"]`, 'lb');
     s = await waitStatus(/converted/);
-    check('unit change keeps the number, says so', /1 oz to 1 lb\. The number wasn't converted/.test(s) && (await page.inputValue(`[data-key="${casc15}"]`)) === '1', s);
+    check('same-dimension unit converts, same amount (1 oz = 0.0625 lb)', /1 oz converted to 0\.0625 lb\. Same amount/.test(s) && (await page.inputValue(`[data-key="${casc15}"]`)) === '0.0625', s);
     check('focus stays on unit select', (await focusedKey()) === unitKey);
     await page.focus('[data-key=undo]');
     await page.keyboard.press(`${mod}+z`);
     await waitStatus(/Undid/);
-    check('unit change undoes', (await page.inputValue(`[data-key="${unitKey}"]`)) === 'oz');
+    check('conversion undoes in one step', (await page.inputValue(`[data-key="${unitKey}"]`)) === 'oz' && (await page.inputValue(`[data-key="${casc15}"]`)) === '1');
+    await page.focus(`[data-key="${unitKey}"]`);
+    await page.selectOption(`[data-key="${unitKey}"]`, 'L');
+    s = await waitStatus(/can't be converted/);
+    const pend = await page.evaluate((k) => { const el = document.querySelector(`[data-key="${k}"]`); const ids = (el.getAttribute('aria-describedby') || '').split(' '); return { focused: document.activeElement === el, value: el.value, note: ids.map((i) => (document.getElementById(i) || {}).textContent || '').join(' ') }; }, casc15);
+    check('other dimension: no conversion, asks for a new quantity, focus on quantity', /1 oz can't be converted to litres/.test(s) && pend.focused && pend.value === '' && /Type the quantity in litres/.test(pend.note), s);
+    check('nothing changed while waiting', /1 unsaved change/.test(await page.textContent('.save-state')));
+    await page.keyboard.press('Escape');
+    check('Escape keeps the old amount', (await page.inputValue(`[data-key="${casc15}"]`)) === '1' && (await page.inputValue(`[data-key="${unitKey}"]`)) === 'oz');
+    await page.focus(`[data-key="${unitKey}"]`);
+    await page.selectOption(`[data-key="${unitKey}"]`, 'L');
+    await page.waitForTimeout(80);
+    await page.keyboard.type('0.5');
+    await page.keyboard.press('Enter');
+    s = await waitStatus(/to 0\.5 L/);
+    check('new quantity entered in the new dimension', /1 oz to 0\.5 L/.test(s), s);
+    await page.focus('[data-key=undo]');
+    await page.keyboard.press(`${mod}+z`);
+    await waitStatus(/Undid/);
+    check('re-entry undoes', (await page.inputValue(`[data-key="${casc15}"]`)) === '1' && (await page.inputValue(`[data-key="${unitKey}"]`)) === 'oz');
 
     // Move an addition to another stage with the select (non-drag).
     const stgKey = amts[6].replace('amt-', 'stg-');
@@ -225,9 +245,14 @@ function check(name, cond, extra = '') { if (!cond) failures++; console.log(`${c
     check('quantity hint gives an example in that unit', /for example 11 lb/.test(await page.textContent('#ai-amount-hint')));
     await page.selectOption('#ai-type', 'hops');
     check('hops default to oz', (await page.inputValue('#ai-unit')) === 'oz');
-    await page.selectOption('#ai-type', 'dryYeast');
+    await page.selectOption('#ai-type', 'dryYeastPackaged');
     const yeastGroups = await page.$$eval('#ai-unit optgroup', (g) => g.map((x) => x.label));
-    check('dry yeast offers count first, then weight and volume', yeastGroups.join() === 'Count,Weight,Volume' && (await page.inputValue('#ai-unit')) === 'package', yeastGroups.join());
+    check('packaged dry yeast: count first, defaults to packets', yeastGroups.join() === 'Count,Weight,Volume' && (await page.inputValue('#ai-unit')) === 'package', yeastGroups.join());
+    await page.selectOption('#ai-type', 'dryYeastBulk');
+    check('bulk dry yeast defaults to grams', (await page.inputValue('#ai-unit')) === 'g');
+    await page.fill('#ai-amount', '11');
+    await page.selectOption('#ai-unit', 'mg');
+    check('new entry: changing the unit keeps the typed number', (await page.inputValue('#ai-amount')) === '11');
     await page.selectOption('#ai-type', 'grain');
     await page.fill('#ai-amount', '');
     await page.click('#dlg-add button[type=submit]');
