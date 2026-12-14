@@ -76,6 +76,8 @@ is in [`docs/architecture/OVERVIEW.md`](docs/architecture/OVERVIEW.md).
 | Document | Purpose |
 |---|---|
 | [ROADMAP.md](docs/ROADMAP.md) | Goal, principles, release boundaries, phases, accepted decisions |
+| [RECIPE_OPTIMIZATION.md](docs/architecture/RECIPE_OPTIMIZATION.md) | Proposed deterministic inverse recipe adjustment and constraint architecture |
+| [TARGET_DRIVEN_RECIPE_DESIGN.md](docs/product/TARGET_DRIVEN_RECIPE_DESIGN.md) | Proposed target editing, style/profile fitting and beverage-specific workflows |
 | [OVERVIEW.md](docs/architecture/OVERVIEW.md) | Modules, dependency rules, data model |
 | [INVARIANTS.md](docs/architecture/INVARIANTS.md) | Properties every change preserves |
 | [PUBLIC_PRIVATE_BOUNDARY.md](docs/architecture/PUBLIC_PRIVATE_BOUNDARY.md) | What lives where; the dependency rule |
