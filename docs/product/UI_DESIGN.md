@@ -1,6 +1,6 @@
 # Desktop UI Design Proposal v0
 
-- Status: **Proposed.** Open decisions UD1–UD10 (§8); only UD3 is accepted (owner, 2026-11-24). Nothing else here is accepted or implemented. Separately, the UI framework is decided: React (D-010, owner, 2026-11-24); that doesn't accept this proposal.
+- Status: **Proposed.** Open decisions UD1–UD10 (§8). UD3 is accepted (owner, 2026-11-24). UD11–UD13 are approved as design directions (owner, 2026-12-13), reconciled with D-042–D-045; they aren't implemented, and their usability tests are still to run. Nothing else here is accepted or implemented. Separately, the UI framework is decided: React (D-010, owner, 2026-11-24); that doesn't accept this proposal.
 - Date: 2026-11-07
 - Decision owner: Charles Toepfer
 - Prototype: [`spikes/ui-prototype/`](../../spikes/ui-prototype/README.md) (throwaway; simulated behaviour labelled in the page)
@@ -54,6 +54,7 @@ was only stated by a source; what is unknown (invariant 7, D-006).
 | J6 | Review what changed, save it as a revision, or discard it; recover from a failed save | Review |
 | J7 | Review a suggestion (AI proposal or import) and accept or reject it as a whole | Review |
 | J8 | Find out where a number comes from | Editor |
+| J9 | Change a value where it's shown: a step on the temperature timeline, an amount, a statistic (§3.7) | Editor |
 
 Later journeys this layout must leave room for, not prototyped: import review
 with loss reports, revision history and comparison, scaling, catalog search
@@ -171,6 +172,172 @@ addition highlights its stage in both. Every graph action is a command with a
 button elsewhere; the graph never deletes; arrow keys move between stages;
 stages are named "Stage N of M: name, K additions" (the spike's tested
 phrasing). The prototype draws a plain stand-in, not a graph library.
+
+### 3.7 Edit where it's shown
+
+Added 2026-11-30 at the owner's direction; proposed, not yet in the
+prototype (UD11). **Every recipe value shown on screen is also a way to
+change it**: a step on the timeline (§3.8), an amount, a timing, a
+statistic. The user clicks it, or focuses it and presses Enter, and its
+editor opens next to it. This holds in every view, not only in the lists.
+
+- **One command per change.** The editor in place uses the same field, units
+  and checks as the list or inspector. Committing makes one editor command
+  (§3.1): Enter, leaving the field, or releasing a slider. Escape cancels;
+  undo returns the value and puts focus back on the element. This is for
+  values the user enters directly (an amount, a temperature, a time). A
+  slider on a *calculated* result never commits on release: see *Adjust to
+  a target* below.
+- **Recalculated at once.** After each command, Recipe Core recalculates the
+  draft, and every statistic that depends on the change updates. The change
+  and its effect are announced once ("Mash rest 1: 64 °C to 66 °C"; with any
+  statistic it moved, before and after). While a slider moves, the editor
+  previews the recalculated statistics. Nothing reaches the draft until the
+  slider is released. Only statistics Recipe Core calculates change: a
+  *Stated estimate* stays as stated, and a statistic without an accepted
+  formula stays *Not calculated* (D-006).
+- **Sliders where a range is known.** A slider is always paired with the
+  number field. It appears only where the parameter has a sourced range
+  (for example, a row of the stage-kind table, RECIPE_SCHEMA §7.3). Without
+  one, the editor shows the field and step buttons. No range is invented to
+  draw a slider.
+- **Not gesture-only (U1, U3).** Each element that opens an editor is a
+  native button whose name starts with what it shows ("Mash rest 1, 66 °C,
+  60 minutes"; U6). The same value is editable in the list or inspector.
+  Nothing depends on hover, and targets are at least 24 px (WCAG 2.5.8).
+  Changing how something is displayed (units, zoom, density) is still
+  display only (U10). Opening an editor and committing is an edit.
+
+What a click on a **statistic** opens depends on its kind:
+
+| Statistic shown as | Click or Enter opens | Changes |
+|---|---|---|
+| *Stated estimate* | The stated value, editable, still labelled as stated | `set_stated_statistic` only; no ingredient changes |
+| *Target* (D-043; after the schema migration) | The target, editable: a value now, ranges, tolerances and priorities later; always labelled as a target, never in the calculated slot | A target-layer command, specified with the migration; no ingredient changes |
+| Calculated by Recipe Core | *Source* (J8), and *Adjust to a target* where one is defined | See below |
+| *Not calculated* or *Can't calculate* | *Source*, and *Show* for each missing input (§3.5) | Nothing directly |
+
+**Adjust to a target** is how a slider or a typed value on a calculated
+statistic changes the recipe (UD12, approved direction 2026-12-13). The user
+picks the value they want. Carboy works out which inputs change and shows a
+**reviewable preview**: the diff, before and after, and every statistic the
+change moves. Nothing reaches the draft until the user chooses *Apply* in
+that preview.
+
+- **Releasing the slider finalizes the preview; it doesn't apply it.** While
+  the slider moves, each preview is worked out from the snapshot taken when
+  the drag started, not from earlier positions. On release the preview stops
+  changing and waits for *Apply* or *Cancel*, because the change may touch
+  several ingredients. The number field and the keyboard reach the same
+  preview, and screen readers hear the final preview once, not every step.
+- **One atomic, undoable change.** *Apply* records the expanded absolute
+  editing commands as one change, with the user's request ("OG 1.060")
+  kept as its rationale (D-044). One undo reverts all of it. A calculated
+  value is never overwritten (E1).
+- **Stale previews are worked out again.** If the draft changes after a
+  preview was made, the preview is recalculated and shown for review again.
+  An old request is never silently re-applied.
+
+It is enabled per statistic, only when both of these exist:
+
+1. **An enabled forward model** for that statistic: an accepted formula
+   under D-006 and FQ1, or transparent arithmetic that meets D-045
+   (dimensional checks, stated assumptions, independent fixtures). IBU, ABV
+   and SRM are not enabled yet.
+2. **An accepted adjustment policy**: which inputs may change, and which
+   stay fixed. This works like the scaling policy (RECIPE_CORE §7a). Carboy
+   doesn't guess one.
+
+The first candidate is **OG, by changing explicitly permitted fermentable
+amounts** (D-044), after the basic editor works. An IBU slider waits for an
+accepted IBU source and its policy (only bittering additions,
+proportionally? one chosen hop?). The solver is a pure Recipe Core function
+beside `scaleRecipe` ([RECIPE_OPTIMIZATION §1a](../architecture/RECIPE_OPTIMIZATION.md#1a-relation-to-existing-contracts-checked-and-decided-2026-12-13)).
+
+Until both exist, the statistic's editor shows *Source* and says why it
+can't adjust yet. Setting a target is a separate action that changes no
+ingredient. After the D-043 migration it records a target-layer value.
+Today, Lumina's `set_target_ibu`, which records a target without changing
+any hops, maps to `set_stated_statistic` (EDITOR_COMMANDS §12). That mapping
+is revisited with the migration, and old declared values aren't
+reinterpreted as targets. Neither is this feature.
+
+### 3.8 Process temperature timeline
+
+Proposed 2026-11-30; approved as a design direction (UD13, owner,
+2026-12-13); not yet in the prototype. It comes from
+Lumina's read-only *Process Temperature Timeline* (`brains/recipes/timeline.py`
+`build_recipe_timeline`; `brains/recipes/web_chat.py`
+`RecipeTimelineChartService.render_svg`). In Carboy it is a view of the
+draft, and editable through §3.7.
+
+**What it shows**
+
+- **One column per step,** in process order, because a change of
+  temperature is a step (RECIPE_SCHEMA Q5b). A stage without steps gets one
+  column.
+- **Columns are equal width:** not to scale in time, and a caption says so.
+- **Values:** temperature on the vertical axis in the user's unit (U9); the
+  duration below each column in its own unit.
+- **A range bar,** where the recipe gives a range. Whether a step parameter
+  can be a range isn't in the schema yet. Needs confirmation.
+- **A line joins the points.** It doesn't mean the temperature changes evenly
+  between them.
+- **Process groups** (brew day, fermentation, conditioning, packaging): named
+  in a label band over their columns, not by colour alone (U4).
+
+**How it's edited**
+
+- **Click or Enter on a point** opens its editor: temperature and duration,
+  through `set_step_parameter` or `set_stage_parameter`.
+- **Arrow keys** move between points.
+- **Shared selection:** selecting a point selects the step in the process
+  list and the inspector, as with the graph (§3.6).
+- **Dragging a point up or down** is an optional gesture for the temperature.
+  It commits one command on release, and the editor is the non-drag way to do
+  the same (WCAG 2.5.7).
+- **Adding, removing and reordering steps** stay in the process list. The
+  timeline doesn't delete, like the graph.
+
+The height of a point *is* the temperature, so moving it is an edit, not
+layout. Column positions come from process order and aren't stored, so
+presentation data and R9 aren't involved.
+
+**Beside the process graph, not instead of it** (owner feedback,
+2026-12-13). The process graph (§3.6) shows what happens to the liquid:
+stages, vessels, and flows. This timeline shows time and temperature. Both
+are kept; they are complementary views of the same draft:
+
+- **Same data, same commands.** Both read the same recipe content and edit
+  it only through the editor commands. Neither has data of its own.
+- **Synchronized.** Selecting a step or stage in one selects it in the
+  other, in the process list, and in the inspector. An edit in either is
+  one command, and both views redraw from it.
+- **Scope grows in this order.** First, temperature setpoints and durations
+  per step (above). Later, holds and ramps, and scheduled additions as
+  markers at their timing points (RECIPE_SCHEMA §7.2). Schema 0.4 has no
+  ramp parameter in the stage-kind table, so drawing or editing a ramp needs
+  a sourced table row first. Needs confirmation. Until then a line between
+  points means only "next step", as above.
+
+**Changed from Lumina** (read 2026-11-30; Lumina isn't modified)
+
+- **No made-up values.** Lumina fills gaps with display defaults (a 152 °F,
+  60-minute mash; a 212 °F boil; 68 °F; 14 days), and draws a complete
+  default timeline for a recipe with no process. Carboy draws only what the
+  recipe states:
+  - a missing temperature is a marked gap, "Temperature not given", with
+    *Show* to fix it;
+  - a recipe without a process shows an empty state that says how to add
+    stages.
+- **Typed values.** Lumina stores whole degrees Fahrenheit. Carboy shows
+  typed quantities in the user's unit and rounds only for display (U10).
+- **Accessible as a table.** Lumina has an SVG with a text description and
+  a notes list. Carboy adds a real table of the same steps (step,
+  temperature, duration, group), so a screen-reader user can move through
+  it step by step (U3; USABILITY §3, "Charts").
+- **Localized.** Strings come from the message catalog (U8), and direction
+  in right-to-left languages follows UQ6.
 
 ## 4. Visual foundation
 
@@ -387,8 +554,13 @@ Windows). Everything else can also be scripted, and partly is.
 | UD8 | Default density comfortable, compact as a preference | Yes |
 | UD9 | One recipe open at a time in 1.0; no tabs or multiple windows | Yes |
 | UD10 | Shortcut set (§2): Ctrl/Cmd+K, S, Z, Shift+Z, F6; no single-key shortcuts by default | Yes; shown in the palette, remappable later |
+| UD11 | Edit where it's shown (§3.7): every recipe value on screen opens its editor in place, everywhere in the interface | **Approved direction (owner, 2026-12-13).** Every value editable where it's shown, with the same field always in the list or inspector. To be added to the prototype and tested before Phase 4 |
+| UD12 | *Adjust to a target* for calculated statistics (§3.7): which inputs change, and when is it enabled? | **Approved direction (owner, 2026-12-13).** Per statistic, only with an enabled forward model (D-006 or D-045) and an accepted adjustment policy. Releasing a slider finalizes a reviewable preview; *Apply* makes one atomic, undoable change of absolute commands (D-044). First candidate: OG by permitted fermentable amounts, after the basic editor works. Targets live in their own layer (D-043) |
+| UD13 | Process temperature timeline (§3.8): which phase, and is dragging included? | **Approved direction (owner, 2026-12-13).** The view and click or keyboard editing with the Phase 4 editor (the commands exist); optional dragging with the Phase 5 graph work. Kept beside the process graph and synchronized with it. An inline SVG needs no chart or graph library |
 
-**Decided elsewhere:** D-010, the UI framework: React (owner, 2026-11-24; see
+**Decided elsewhere:** D-042 to D-045 (owner, 2026-12-13: statistic
+table, target layer, solver placement and proposal form, arithmetic; see
+the [Roadmap](../ROADMAP.md#accepted-decisions)); D-010, the UI framework: React (owner, 2026-11-24; see
 the introduction for the evidence and its limits); D-014 (2026-12-04: AI
 proposals never auto-apply to unsaved drafts; AI-created recipes and
 assistant-submitted imports wait in a reviewable inbox until accepted).
@@ -403,4 +575,7 @@ autosave and recovery UI design.
 Proposal and prototype only. **No production UI exists**, nothing here is wired
 to Recipe Core, the Recipe Library, or the shell, and no part of Phase 4 is
 started by it. The prototype is throwaway: it informs the real build and is
-not carried over.
+not carried over. Editing in place (§3.7) and the temperature timeline (§3.8)
+aren't in the prototype yet, so T1–T14 don't cover them. UD11–UD13 are
+approved directions, not implementations: their usability tests and the
+D-042/D-043 schema migration come first.
