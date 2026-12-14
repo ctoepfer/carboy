@@ -1,17 +1,14 @@
 # Botanical Bitterness Modeling
 
-**Product:** Carboy  
-**Status:** Proposed — research and product design; not an accepted decision  
-**Date:** 2026-12-13  
-**Suggested location:** `docs/product/BOTANICAL_BITTERNESS_DESIGN.md`
+- Status: **Proposed research and product design; not an accepted decision.**
+- Date: 2026-12-13
+- Related: [Multi-beverage fermentation design](MULTI_BEVERAGE_FERMENTATION_DESIGN.md), [Beverage scope](BEVERAGE_SCOPE.md), [Formula coverage](../architecture/FORMULA_COVERAGE.md), [Ingredient catalog](../architecture/INGREDIENT_CATALOG.md).
 
 ## 1. Purpose
 
 Extend Carboy's recipe design and batch-learning capabilities to support bitterness produced by non-hop ingredients, including traditional gruit herbs, roots, flowers, bark and other food-suitable botanicals. The goal is to make botanical bitterness describable, measurable, and eventually predictable without presenting experimental estimates as conventional International Bitterness Units (IBU).
 
 This capability is useful for gruit, historical and experimental beer, mixed hop-and-herb beer, and eventually botanical mead, cider, wine, and other beverages. It may also provide a foundation for an independently useful, openly documented botanical bitterness dataset.
-
-Related proposal: [Multi-beverage fermentation design](MULTI_BEVERAGE_FERMENTATION_DESIGN.md).
 
 ## 2. Scientific basis and terminology
 
@@ -27,7 +24,7 @@ A sensory comparison against a reference is a defensible research approach. The 
 | Overall sensory bitterness | Observed intensity matched to a hop reference series | eIBU (sensory observation) |
 | Bitterness character | Onset, persistence, quality, and distinct astringency | Defined sensory scales and descriptors |
 
-**eIBU** (equivalent IBU) is a provisional Carboy research term, not an ASBC/EBC unit, a chemical concentration, or an established industry standard. It is meaningful only with its reference protocol and beverage matrix. Consider using the user-facing label **Hop-equivalent sensory bitterness (experimental)** to avoid confusion. A native unit token, statistic identifiers, or scale definition must be explicitly approved before adoption.
+**eIBU** (equivalent IBU) is a provisional Carboy research term, not an ASBC/EBC unit, a chemical concentration, or an established industry standard. It is meaningful only with its reference protocol and beverage matrix. Consider using the user-facing label **Hop-equivalent sensory bitterness (experimental)** to avoid confusion. A native unit token, statistic identifiers, or scale definition must be explicitly approved before adoption. The existing `IBU` unit token (RQ1) is reserved for conventional bitterness; an experimental value is never stored with it.
 
 An unhopped beer can be bitter. A measured instrumental reading is not necessarily zero in an unhopped beer. A hop-derived estimate, when applicable and supported, can be zero when no hop-derived bittering sources are present; unknown botanical contributions must not become zero. A recipe's overall bitterness must never silently fall back to its hop-only estimate.
 
@@ -185,14 +182,14 @@ These are proposed tests, not completed work. Split them across schema, recordin
 2. Decide where botanical group/product information and batch-specific calibration records fit within the catalog and statistics contracts; review native schema/version requirements.
 3. Select a first safety-reviewed ingredient and reference product; define pilot protocol, evidence thresholds and test/validation design before collecting measurements.
 4. Review D-006/FQ1 eligibility for original research-derived models; document an explicit owner decision before enabling any experimental calculation.
-5. Consider a Pacific Brewing Supplies pilot with volunteer brewers and appropriate food-safety screening; keep participant identifiers out of shared datasets. No trial has been conducted or authorized by this document.
+5. Any pilot with volunteer brewers needs food-safety screening first, and participant identifiers stay out of shared datasets. No trial has been conducted or authorized by this document.
 6. If accepted for planning, add a backlog entry and cross-links to the appropriate planning documents. Assign a decision identifier only through the established project process.
 
 **Suggested backlog entry:** Botanical Bitterness Modeling — preserve and characterize non-hop bittering additions, record reference-based sensory and analytical bitterness independently, and investigate validated ingredient/process-specific empirical prediction. Keep conventional IBU semantics intact; experimental results require provenance, calibrated applicability and explicit source/validation approval. Candidate work spans catalog, batch records and later extensions; not a 1.0 blocker.
 
 ## References
 
-Scientific references establish the limitations and research rationale; they do not validate a botanical coefficient or an Carboy eIBU model.
+Scientific references establish the limitations and research rationale; they do not validate a botanical coefficient or a Carboy eIBU model.
 
 1. American Society of Brewing Chemists. [Beer 23: Master the Method](https://www.asbcnet.org/methods/beer-methods/beer-23-master-method). Official method overview and limitations.
 2. Hahn CD, Lafontaine SR, Pereira CB, Shellhammer TH. Evaluation of Nonvolatile Chemistry Affecting Sensory Bitterness Intensity of Highly Hopped Beers. *J Agric Food Chem.* 2018. [DOI: 10.1021/acs.jafc.7b05784](https://doi.org/10.1021/acs.jafc.7b05784).
@@ -200,4 +197,4 @@ Scientific references establish the limitations and research rationale; they do 
 4. World Health Organization. [Quality control methods for medicinal plant materials](https://www.who.int/docs/default-source/medicines/norms-and-standards/guidelines/quality-control/quality-control-methods-for-medicinal-plant-materials.pdf#page=44). Bitterness-value method using quinine hydrochloride. Reference-based threshold testing is distinct from intensity matching.
 5. US Alcohol and Tobacco Tax and Trade Bureau. [Formula Approval with Laboratory Sample Analysis](https://www.ttb.gov/regulated-commodities/formulation/formula-approval-with-laboratory-sample-analysis-2) and [Malt Beverage Formula Approval](https://www.ttb.gov/formulation/mbev). Commercial regulatory context; applicability must be checked independently.
 
-Project alignment (public `ctoepfer/carboy` main, consulted 2026-12-13): [ROADMAP](https://github.com/ctoepfer/carboy/blob/main/docs/ROADMAP.md), [RECIPE_CORE](https://github.com/ctoepfer/carboy/blob/main/docs/architecture/RECIPE_CORE.md), [FORMULA_COVERAGE](https://github.com/ctoepfer/carboy/blob/main/docs/architecture/FORMULA_COVERAGE.md), [INGREDIENT_CATALOG](https://github.com/ctoepfer/carboy/blob/main/docs/architecture/INGREDIENT_CATALOG.md), [BEVERAGE_SCOPE](https://github.com/ctoepfer/carboy/blob/main/docs/product/BEVERAGE_SCOPE.md), [INVARIANTS](https://github.com/ctoepfer/carboy/blob/main/docs/architecture/INVARIANTS.md). Private planning files were not available in this review; placement and scheduling are recommendations only.
+Reference check, 2026-12-13: every link above resolves; the DOI in [2] and the PubMed Central record in [3] match the titles given; the ASBC overview in [1] confirms the 275 nm reading and the factor of 50. The section of [3] cited for its method was not checked. Project context: [ROADMAP](../ROADMAP.md), [RECIPE_CORE](../architecture/RECIPE_CORE.md), [FORMULA_COVERAGE](../architecture/FORMULA_COVERAGE.md), [INGREDIENT_CATALOG](../architecture/INGREDIENT_CATALOG.md), [BEVERAGE_SCOPE](BEVERAGE_SCOPE.md), [INVARIANTS](../architecture/INVARIANTS.md).

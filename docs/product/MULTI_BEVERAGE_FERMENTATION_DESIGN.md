@@ -8,7 +8,7 @@
 
 Carboy should represent fermented beverages on their own terms, rather than applying beer gravity, bitterness, color or fermentation assumptions to every product. This proposal extends the existing first-class beer, wine, mead, cider and sake scope with a future kombucha profile and extension candidates. It identifies shared capabilities that can be researched independently and added only when scheduled. No current launch gate is changed. Existing accepted D-006/FQ1 formula sourcing and independent fixtures remain mandatory.
 
-The existing scope already recognizes sake's multiple parallel fermentation, wine/cider acid and sulfite management, mead nutrition, blending and staged additions. These are not new commitments. Current formula coverage includes some parity-only calculations; a registered parity formula is not an enabled production calculation. The public design documents were reviewed; implementation completeness and private planning status were not exhaustively audited.
+The existing scope already recognizes sake's multiple parallel fermentation, wine/cider acid and sulfite management, mead nutrition, blending and staged additions. These are not new commitments. Current formula coverage includes some parity-only calculations; a registered parity formula is not an enabled production calculation. Section 2a records how the current schema and code (schema 0.4, checked 2026-12-13) already represent these ideas, and where they don't.
 
 ## 2. Shared transformation vocabulary
 
@@ -25,6 +25,22 @@ A beverage profile selects permitted inputs, stages, measurements, models and va
 | Packaging | residual fermentables, CO2, volume, pressure, stability observations | still, sparkling, bottle-conditioned products |
 
 Represent simultaneous processes as relationships to a shared vessel and interval, not duplicate liquid flows. Sake couples saccharification and alcoholic fermentation; kombucha couples yeast and bacterial metabolism; wine may undergo overlapping or sequential malolactic fermentation. A process graph must not imply known reaction rates when none exist. Record actual sequence, concurrency, transfer and losses first; predictive kinetics are later research. Continuous brewing can be modeled as dated withdrawal/replenishment events with a retained culture/batch lineage rather than an infinitely cyclic recipe graph. Assess current stage and vessel contracts before proposing schema changes; no new stage identifiers are frozen here.
+
+## 2a. Fit with the current schema (checked 2026-12-13)
+
+What exists on `main` today, so that the gaps below are concrete rather than assumed:
+
+| Topic | Current state | Consequence for this proposal |
+|---|---|---|
+| Beverage types | `beverage.type` is a closed set of five: `beer`, `wine`, `mead`, `cider`, `sake` ([RECIPE_SCHEMA §7.1](../architecture/RECIPE_SCHEMA.md#71-beverage)). Lumina's `gruit` and `soda` are open question Q7 / D-019; there is deliberately no `other` | Kombucha, gruit as a type, and every extension candidate in §5 need a new type value and an owner scope decision first. Gruit *recipes* can already be written as `beer` with herb additions |
+| Vessels and concurrency | A stage is a vessel; temperature and time changes are steps within it (Q5b, [§7.3](../architecture/RECIPE_SCHEMA.md#73-process)) | Concurrent transformations in one vessel (sake's parallel fermentation, kombucha's yeast and bacteria, overlapping malolactic conversion) are facts about one stage, not extra stages or flows. No new graph structure is needed to record them |
+| Branches and blends | `flows[]` already has `transfer`, `addition`, `loss`, `dilution`, `blend`; branches and merges validate, and their calculations report "unsupported" | Recording a sake moto as its own stage feeding the main mash is representable now; drawing it needs branch rendering (Phase 5). Blend calculations stay later (BEVERAGE_SCOPE staging) |
+| Sake stages | The stage-kind table has the nine beer-derived kinds only; sake kinds (moto, the three additions with the rest day) are added "with the beverage formulas" ([FORMULA_COVERAGE, Sake](../architecture/FORMULA_COVERAGE.md#sake)) | Desktop 1.0 promises sake recipe and schedule recording, so sake stage kinds are needed before 1.0 even though no sake calculation is |
+| Statistic names | Layers are validated; statistic *names* in `content.statistics` are not a closed table | TA with its acid basis, free versus total SO₂, SMV and similar measurements have no defined identity, dimension or basis yet. A closed statistic table (like the Q9 property table) is the anticipation this proposal most needs |
+| Measurement metadata | A measured value is a quantity with provenance; there is no method, basis, sample or detection-limit member | Method and reporting basis matter before 1.0 for measured free SO₂ (CQ4). Not detected, below quantitation and measured zero need a representation in the Phase 7 batch schema |
+| Bitterness unit | `IBU` is an approved unit token (RQ1) for conventional IBU | An experimental sensory scale must never be stored with the `IBU` token |
+| Botanical ingredients | Ingredient kinds include `adjunct` and `other`; property rows are closed (Q9) | Herbs can be recorded now as additions with amounts and timing. Plant part, form and lot need property rows or catalog fields, added only when a formula or import needs them |
+| Continuous fermentation | Recipes are revision snapshots; batches are Phase 7 | Withdrawal, replenishment and culture lineage belong to batch records, not to a cyclic recipe graph |
 
 ## 3. Extensible measurement framework
 
@@ -105,7 +121,7 @@ Use the same validated editor commands and native revision rules. User selects a
 | 5 graph | Assess concurrency, shared vessel intervals, branch/blend and accessible alternative views |
 | 7 batches / learning | Measurement time series, sensory protocols, culture lineage, bench trials and calibration records |
 | 8 AI tiers | Shared public tool contract exposes only supported, typed read/preview/proposal capabilities; no remote engine |
-| 14 extensions | Validated extraction, acidification and enzymatic kinetics, additional beverage profiles, target optimization and curated datasets |
+| 14 extensions | Validated extraction, acidification and enzymatic kinetics, additional beverage profiles and curated datasets. Target-driven adjustment has its own staging proposal ([PR #13](https://github.com/ctoepfer/carboy/pull/13)) |
 
 Prioritize measurement semantics and process representability over predictive models. Next: compare the actual native schema and graph requirements against representative wine, sake and kombucha fixture recipes; record gaps and explicit decisions before implementation. Kombucha launch placement is an open owner decision. Keep Phase 3 and Desktop 1.0 commitments intact. Do not add code scaffolding or new packages solely for this proposal.
 
@@ -126,7 +142,7 @@ Prioritize measurement semantics and process representability over predictive mo
 
 ## 12. Research leads and unresolved decisions
 
-These are starting points, not completed primary-source reviews or approval to enable formulas. Review applicable methods and redistribution rights, then record accepted citations in the project bibliography.
+These are starting points, not completed primary-source reviews or approval to enable formulas. Checked 2026-12-13: each link below resolves. None of them is yet a citation that meets FQ1 for any formula. Review applicable methods and redistribution rights, then record accepted citations in the project bibliography.
 
 - Wine methods: [OIV Compendium of International Methods of Wine and Must Analysis](https://www.oiv.int/standards/compendium-of-international-methods-of-wine-and-must-analysis); [Australian Wine Research Institute](https://www.awri.com.au/) technical and analytical resources. Investigate tannin assay, acid species, malolactic monitoring, oak and bench trial methods.
 - Sake: [National Research Institute of Brewing, Japan](https://www.nrib.go.jp/English/), [Japan Sake and Shochu Makers Association](https://japansake.or.jp/sakagura/en/). Verify SMV, acidity, amino acid degree, rice processing and parallel fermentation methods with published literature and primary sources.
