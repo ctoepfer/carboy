@@ -76,6 +76,8 @@ is in [`docs/architecture/OVERVIEW.md`](docs/architecture/OVERVIEW.md).
 | Document | Purpose |
 |---|---|
 | [ROADMAP.md](docs/ROADMAP.md) | Goal, principles, release boundaries, phases, accepted decisions |
+| [MULTI_BEVERAGE_FERMENTATION_DESIGN.md](docs/product/MULTI_BEVERAGE_FERMENTATION_DESIGN.md) | Proposed shared fermentation models, measurements, sensory profiles and future beverage extensions |
+| [BOTANICAL_BITTERNESS_DESIGN.md](docs/product/BOTANICAL_BITTERNESS_DESIGN.md) | Proposed botanical bitterness measurement and experimental calibration |
 | [OVERVIEW.md](docs/architecture/OVERVIEW.md) | Modules, dependency rules, data model |
 | [INVARIANTS.md](docs/architecture/INVARIANTS.md) | Properties every change preserves |
 | [PUBLIC_PRIVATE_BOUNDARY.md](docs/architecture/PUBLIC_PRIVATE_BOUNDARY.md) | What lives where; the dependency rule |
