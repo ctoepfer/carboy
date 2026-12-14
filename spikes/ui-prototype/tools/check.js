@@ -26,7 +26,7 @@ function check(name, cond, extra = '') { if (!cond) failures++; console.log(`${c
   for (const eng of engines) {
     console.log(`\n=== ${eng}`);
     const browser = await pw[eng].launch();
-    const page = await browser.newPage({ viewport: { width: 1360, height: 900 } });
+    const page = await browser.newPage({ viewport: { width: 1360, height: 900 }, locale: 'en-US' });
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
     page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') errors.push(m.text()); });
@@ -81,27 +81,43 @@ function check(name, cond, extra = '') { if (!cond) failures++; console.log(`${c
     check('nav shows change count', /1 change/.test(await page.textContent('#rail-links')));
 
     // Invalid input.
-    for (const [input, re] of [['abc', /isn't an amount/], ['1,5', /comma is ambiguous/], ['2 L', /measured by mass/], ['0', /more than zero/], ['5 furlongs', /isn't a recognised unit/]]) {
+    for (const [input, re] of [['abc', /isn't an amount/], ['1,5', /comma is ambiguous/], ['2 packets', /count unit, and this ingredient is measured by mass or volume/], ['0', /more than zero/], ['5 furlongs', /isn't a recognised unit/]]) {
       await page.fill(`[data-key="${casc15}"]`, input);
       await page.press(`[data-key="${casc15}"]`, 'Enter');
       const err = await page.evaluate((k) => { const el = document.querySelector(`[data-key="${k}"]`); const id = (el.getAttribute('aria-describedby') || '').split(' ')[0]; return { inv: el.getAttribute('aria-invalid'), msg: id && document.getElementById(id) ? document.getElementById(id).textContent : '' , focused: document.activeElement === el }; }, casc15);
       check(`invalid "${input}" refused with message`, err.inv === 'true' && re.test(err.msg) && err.focused, err.msg);
     }
     await page.press(`[data-key="${casc15}"]`, 'Escape');
-    check('Escape restores value', (await page.inputValue(`[data-key="${casc15}"]`)) === '21 g');
+    check('Escape restores value', (await page.inputValue(`[data-key="${casc15}"]`)) === '21');
     check('still 1 change after invalid attempts', /1 unsaved change/.test(await page.textContent('.save-state')));
     await page.fill(`[data-key="${casc15}"]`, '1 oz');
     await page.press(`[data-key="${casc15}"]`, 'Enter');
-    check('unit typed with value accepted', (await page.inputValue(`[data-key="${casc15}"]`)) === '1 oz');
+    const unitKey = casc15.replace('amt-', 'unit-');
+    check('unit typed with value sets the unit select', (await page.inputValue(`[data-key="${casc15}"]`)) === '1' && (await page.inputValue(`[data-key="${unitKey}"]`)) === 'oz');
 
     // Undo / redo by keyboard, focus outside a changed text field.
     await page.focus('[data-key=undo]');
     await page.keyboard.press(`${mod}+z`);
     s = await waitStatus(/Undid/);
-    check('Ctrl+Z undoes', /Undid/.test(s) && (await page.inputValue(`[data-key="${casc15}"]`)) === '21 g', s);
+    check('Ctrl+Z undoes', /Undid/.test(s) && (await page.inputValue(`[data-key="${casc15}"]`)) === '21' && (await page.inputValue(`[data-key="${unitKey}"]`)) === 'g', s);
     await page.keyboard.press(`${mod}+Shift+z`);
     s = await waitStatus(/Redid/);
-    check('Ctrl+Shift+Z redoes', (await page.inputValue(`[data-key="${casc15}"]`)) === '1 oz', s);
+    check('Ctrl+Shift+Z redoes', (await page.inputValue(`[data-key="${casc15}"]`)) === '1', s);
+
+    // T14 (§3.9): quantity and unit are separate; changing the unit keeps the number.
+    const grp = await page.evaluate((k) => { const el = document.querySelector(`[data-key="${k}"]`); const g = el.closest('[role=group]'); return g && document.getElementById(g.getAttribute('aria-labelledby')).textContent; }, casc15);
+    check('quantity and unit grouped under the addition name', /^Amount of Cascade/.test(grp || ''), grp);
+    const hopGroups = await page.$$eval(`[data-key="${unitKey}"] optgroup`, (g) => g.map((x) => x.label));
+    check('hop units: weight and volume only, no count', hopGroups.join() === 'Weight,Volume', hopGroups.join());
+    await page.focus(`[data-key="${unitKey}"]`);
+    await page.selectOption(`[data-key="${unitKey}"]`, 'lb');
+    s = await waitStatus(/converted/);
+    check('unit change keeps the number, says so', /1 oz to 1 lb\. The number wasn't converted/.test(s) && (await page.inputValue(`[data-key="${casc15}"]`)) === '1', s);
+    check('focus stays on unit select', (await focusedKey()) === unitKey);
+    await page.focus('[data-key=undo]');
+    await page.keyboard.press(`${mod}+z`);
+    await waitStatus(/Undid/);
+    check('unit change undoes', (await page.inputValue(`[data-key="${unitKey}"]`)) === 'oz');
 
     // Move an addition to another stage with the select (non-drag).
     const stgKey = amts[6].replace('amt-', 'stg-');
@@ -130,7 +146,7 @@ function check(name, cond, extra = '') { if (!cond) failures++; console.log(`${c
     await page.fill(`[data-key="${amts[0]}"]`, '4800');
     await page.click('[data-key=save]');
     s = await waitStatus(/Saved/);
-    check('type then click Save saves both (no lost click)', /as revision 2/.test(s) && (await page.inputValue(`[data-key="${amts[0]}"]`)) === '4800 g' && /Saved as revision 2/.test(await page.textContent('.save-state')), s);
+    check('type then click Save saves both (no lost click)', /as revision 2/.test(s) && (await page.inputValue(`[data-key="${amts[0]}"]`)) === '4800' && /Saved as revision 2/.test(await page.textContent('.save-state')), s);
 
     // Review: make a change, open review, failure, retry.
     await page.fill(`[data-key="${amts[1]}"]`, '200');
@@ -205,18 +221,67 @@ function check(name, cond, extra = '') { if (!cond) failures++; console.log(`${c
     await page.click('#dlg-add button[type=submit]');
     await page.click('[data-key=add-ingredient]');
     await page.waitForSelector('#ai-name');
-    await page.fill('#ai-amount', '25');
+    check('grain defaults to the preference (lb, US brewing)', (await page.inputValue('#ai-unit')) === 'lb');
+    check('quantity hint gives an example in that unit', /for example 11 lb/.test(await page.textContent('#ai-amount-hint')));
+    await page.selectOption('#ai-type', 'hops');
+    check('hops default to oz', (await page.inputValue('#ai-unit')) === 'oz');
+    await page.selectOption('#ai-type', 'dryYeast');
+    const yeastGroups = await page.$$eval('#ai-unit optgroup', (g) => g.map((x) => x.label));
+    check('dry yeast offers count first, then weight and volume', yeastGroups.join() === 'Count,Weight,Volume' && (await page.inputValue('#ai-unit')) === 'package', yeastGroups.join());
+    await page.selectOption('#ai-type', 'grain');
+    await page.fill('#ai-amount', '');
     await page.click('#dlg-add button[type=submit]');
     const summaryFocused = await page.evaluate(() => document.activeElement.classList.contains('error-summary'));
     const summary = await page.textContent('.error-summary');
     check('dialog errors summarised and focused', summaryFocused && /2 problems/.test(summary), summary);
     await page.fill('#ai-name', 'Local pale malt');
     await page.fill('#ai-amount', '4 kg');
+    check('typing "4 kg" sets the unit select', (await page.inputValue('#ai-unit')) === 'kg');
+    const errLinked = await page.evaluate(() => { const el = document.getElementById('ai-amount'); return el.getAttribute('aria-invalid') === 'true' && /ai-amount-err/.test(el.getAttribute('aria-describedby')); });
+    check('quantity error linked to the field', errLinked);
     await page.click('#dlg-add button[type=submit]');
     s = await waitStatus(/Added Local/);
     check('custom ingredient added', /Added Local pale malt/.test(s), s);
     check('its unknown properties flagged', /Colour unknown/.test(await page.textContent('table.editable')));
     if (eng === 'chromium') await axe('new recipe');
+    const added = await page.$eval('table.editable [data-commit=unit]', (e) => e.value);
+    check('stored in the unit entered (kg), not the preference (lb)', added === 'kg', added);
+
+    // Measurement units (UQ4a): presets, overrides, Custom, and no effect on recipes.
+    await page.goto('file://' + ROOT + '#/recipe/apa-ag');
+    await page.waitForSelector('.doc-head');
+    const snap = () => page.evaluate(() => JSON.stringify([...document.querySelectorAll('[data-commit=amount], [data-commit=unit]')].map((e) => e.value)) + document.querySelector('.save-state').textContent.trim());
+    const before = await snap();
+    await page.click('[data-key^="ing-"] >> nth=0');
+    const shown = await page.textContent('.inspector');
+    check('inspector shows the preferred unit beside the stored amount', /In your units: ≈ [\d.]+ lb \(stored as [\d.]+ g\)/.test(shown), (shown.match(/In your units[^)]*\)/) || [''])[0]);
+    await page.goto('file://' + ROOT + '#/preferences');
+    await page.waitForSelector('#units-h');
+    check('preferences: preset US brewing by default (en-US)', await page.isChecked('[data-key=preset-us]'));
+    if (eng === 'chromium') await axe('preferences');
+    await page.focus('[data-key=preset-metric]');
+    await page.keyboard.press('Space');
+    s = await waitStatus(/Metric preset/);
+    check('Metric preset applied, by keyboard', /Metric preset applied\. Stored amounts are unchanged/.test(s) && (await page.inputValue('#up-grain')) === 'kg' && (await page.inputValue('#up-temperature')) === 'C', s);
+    await page.selectOption('#up-grain', 'lb');
+    s = await waitStatus(/Custom/);
+    check('an override makes it Custom, announced and shown', /Custom: 1 unit differs from Metric/.test(s) && await page.isChecked('[data-key=preset-custom]') && /Differs from Metric \(kg\)/.test(await page.textContent('#up-grain-state')), s);
+    if (eng === 'chromium') await axe('preferences custom');
+    await page.click('[data-key=reset-units]');
+    s = await waitStatus(/Metric preset/);
+    check('Reset to preset clears overrides', (await page.inputValue('#up-grain')) === 'kg' && await page.isChecked('[data-key=preset-metric]'), s);
+    await page.selectOption('#up-hops', 'oz');
+    await page.goto('file://' + ROOT + '#/recipe/apa-ag');
+    await page.waitForSelector('.doc-head');
+    const after = await snap();
+    check('preferences change no stored amount or save state', before === after, after.slice(-60));
+    await page.reload();
+    await page.goto('file://' + ROOT + '#/preferences');
+    await page.waitForSelector('#units-h');
+    check('preferences remembered apart from recipes', (await page.inputValue('#up-hops')) === 'oz' && await page.isChecked('[data-key=preset-custom]'));
+    await page.evaluate(() => localStorage.removeItem('ui-prototype.units'));
+    await page.goto('file://' + ROOT + '#/recipe/apa-ag');
+    await page.waitForSelector('.doc-head');
 
     // Palette.
     await page.keyboard.press(`${mod}+k`);

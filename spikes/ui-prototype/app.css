@@ -157,7 +157,22 @@ table.data tbody tr:hover { background: var(--surface-sunken); }
 table.data tr.is-selected { background: var(--selected); box-shadow: inset 4px 0 0 var(--accent); }
 .num { text-align: end; font-variant-numeric: tabular-nums; }
 .input-amount { inline-size: 9rem; font-variant-numeric: tabular-nums; }
-.amount.in-inspector .input-amount { inline-size: 100%; }
+/* Quantity and unit side by side; they wrap on narrow screens (§3.9). */
+.amount { display: flex; flex-wrap: wrap; gap: var(--space-1); align-items: start; }
+.amount .field-error { flex-basis: 100%; }
+.amount-inline { display: inline-flex; gap: var(--space-1); min-inline-size: 0; max-inline-size: 100%; }
+.amount.in-inspector .amount-inline { inline-size: 100%; }
+.amount.in-inspector .input-amount { inline-size: auto; flex: 1 1 5rem; min-inline-size: 4rem; }
+.amount.in-inspector .input-unit { flex: 1 1 8rem; min-inline-size: 0; }
+fieldset.amount-set, fieldset.presets { border: 1px solid var(--border-strong); border-radius: var(--radius-sm); padding: var(--space-2) var(--space-3); margin: 0 0 var(--space-3); }
+fieldset.amount-set legend, fieldset.presets legend { font-weight: 600; font-size: var(--text-sm); padding-inline: var(--space-1); }
+.amount-pair { display: flex; flex-wrap: wrap; gap: var(--space-3); }
+.amount-pair .field { flex: 1 1 9rem; margin-block-end: var(--space-1); }
+.amount-pair select { inline-size: 100%; }
+fieldset.presets label.check { display: inline-flex; align-items: center; gap: var(--space-1); margin-inline-end: var(--space-4); }
+.preset-state { font-weight: 600; }
+table.prefs select { inline-size: min(16rem, 100%); }
+table.prefs tr.is-changed th { font-style: italic; }
 .prop { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .group-h { font-size: var(--text-md); margin-block: var(--space-4) var(--space-2); }
 
@@ -277,4 +292,6 @@ table.data tr.is-selected { background: var(--selected); box-shadow: inset 4px 0
 table.editable tbody th { min-inline-size: 9.5rem; }
 table.editable select { inline-size: 8.5rem; }
 table.editable td:nth-child(4) { min-inline-size: 9rem; }
-table.editable .input-amount { inline-size: 7.5rem; }
+table.editable .input-amount { inline-size: 5.5rem; }
+table.editable .input-unit { inline-size: 9.5rem; }
+.dialog .field select { inline-size: 100%; max-inline-size: 100%; }

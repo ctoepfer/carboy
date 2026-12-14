@@ -33,16 +33,67 @@
   // User-written text: shown as written, with its language (U12).
   const user = (text, lang) => `<span lang="${esc(lang || "und")}" dir="auto">${esc(text)}</span>`;
 
-  // ---------- units (display only; values are shown as stored, U10) ----------
-  const UNITS = { mass: ["mg", "g", "kg", "oz", "lb"], volume: ["mL", "L", "gal"], count: ["packet", "tablet"] };
+  // ---------- units (values are stored as entered; display never changes them, U10) ----------
+  // Tokens are Recipe Core's (packages/recipe-core/src/units.ts). Counts are
+  // never mass or volume, and nothing converts between dimensions.
+  const UNITS = { mass: ["mg", "g", "kg", "oz", "lb"], volume: ["mL", "L", "US fl oz", "qt", "US gal"], count: ["package", "tablet"] };
+  // Exact factors to kg and L, copied from Recipe Core's unit table; used here
+  // only to show a value in the preferred unit, never to change a stored one.
+  const FACTOR = { mg: 0.000001, g: 0.001, kg: 1, oz: 0.028349523125, lb: 0.45359237,
+    mL: 0.001, L: 1, "US fl oz": 0.0295735295625, qt: 0.946352946, "US gal": 3.785411784 };
+  // Spellings people type, mapped to tokens (an importer-style alias list, not Core's).
+  const ALIASES = { gal: "US gal", gallon: "US gal", "fl oz": "US fl oz", packet: "package", pack: "package", pkg: "package",
+    pound: "lb", lbs: "lb", ounce: "oz", gram: "g", kilogram: "kg", litre: "L", liter: "L", l: "L", ml: "mL", quart: "qt" };
   const dimensionOf = (u) => Object.keys(UNITS).find((d) => UNITS[d].includes(u)) || null;
-  const canonicalUnit = (u) => {
+  const canonicalUnit = (raw) => {
     const all = Object.values(UNITS).flat();
-    const find = (x) => all.find((y) => y.toLowerCase() === x.toLowerCase()) || null;
-    return find(u) || (/s$/i.test(u) ? find(u.slice(0, -1)) : null); // "packets"
+    const x = raw.trim().replace(/\s+/g, " ");
+    const find = (y) => all.find((z) => z.toLowerCase() === y.toLowerCase()) || ALIASES[y.toLowerCase()] || ALIASES[y] || null;
+    return find(x) || (/s$/i.test(x) ? find(x.slice(0, -1)) : null); // "packets", "pounds"
   };
   const qty = (q) => (q ? `${q.v} ${t(`unit.${q.u}.short`, { count: q.v })}` : t("value.unknown"));
   const qtyLong = (q) => (q ? `${q.v} ${t(`unit.${q.u}.long`, { count: q.v })}` : t("value.unknown"));
+
+  // Which dimensions an ingredient kind may be measured in. Core accepts mass
+  // or volume for any addition and a count only where the ingredient allows
+  // it (EDITOR_COMMANDS add_addition); the order only puts the usual one first.
+  const KIND_DIMENSIONS = { fermentable: ["mass", "volume"], hop: ["mass", "volume"], culture: ["count", "mass", "volume"],
+    water_agent: ["mass", "volume"], other: ["mass", "volume", "count"] };
+  const dimsFor = (kind) => KIND_DIMENSIONS[kind] || ["mass", "volume"];
+
+  // ---------- measurement-unit preferences (UQ4a; stored apart from recipes) ----------
+  // Categories give the default unit for new entries; measurements give the
+  // unit values are shown in. Neither ever changes stored data.
+  const CATEGORY_DIMS = { grain: ["mass"], hops: ["mass"], honey: ["mass", "volume"], liquids: ["volume"], salts: ["mass"],
+    smallAdditives: ["mass"], liquidCulture: ["volume"], dryYeast: ["count", "mass"] };
+  const MEASURES = { temperature: ["F", "C"], gravity: ["SG", "Plato"], wineSugar: ["Brix", "SG"], color: ["SRM", "EBC", "degL"],
+    bitterness: ["IBU"], pressure: ["psi", "bar", "kPa"], carbonation: ["volCO2"], acidity: ["g/L"] };
+  const PRESETS = {
+    us: { grain: "lb", hops: "oz", honey: "lb", liquids: "US gal", salts: "g", smallAdditives: "mg", liquidCulture: "mL", dryYeast: "package",
+      temperature: "F", gravity: "SG", wineSugar: "Brix", color: "SRM", bitterness: "IBU", pressure: "psi", carbonation: "volCO2", acidity: "g/L" },
+    metric: { grain: "kg", hops: "g", honey: "kg", liquids: "L", salts: "g", smallAdditives: "mg", liquidCulture: "mL", dryYeast: "package",
+      temperature: "C", gravity: "SG", wineSugar: "Brix", color: "EBC", bitterness: "IBU", pressure: "bar", carbonation: "volCO2", acidity: "g/L" },
+  };
+  const PREF_KEYS = Object.keys(PRESETS.us);
+  const unitChoices = (key) => (CATEGORY_DIMS[key] ? CATEGORY_DIMS[key].flatMap((d) => UNITS[d]) : MEASURES[key]);
+  let unitPrefs = { preset: "us", values: { ...PRESETS.us } };
+  const differences = () => PREF_KEYS.filter((k) => unitPrefs.values[k] !== PRESETS[unitPrefs.preset][k]);
+  // Ingredient types offered when adding: each is a kind (structure) and a category (default unit).
+  const ADD_TYPES = [
+    { id: "grain", kind: "fermentable", category: "grain" }, { id: "honey", kind: "fermentable", category: "honey" },
+    { id: "hops", kind: "hop", category: "hops" }, { id: "dryYeast", kind: "culture", category: "dryYeast" },
+    { id: "liquidCulture", kind: "culture", category: "liquidCulture" }, { id: "waterSalt", kind: "water_agent", category: "salts" },
+    { id: "nutrient", kind: "other", category: "salts" }, { id: "smallAdditive", kind: "other", category: "smallAdditives" },
+    { id: "liquid", kind: "other", category: "liquids" },
+  ];
+  const KIND_CATEGORY = { fermentable: "grain", hop: "hops", culture: "dryYeast", water_agent: "salts", other: "salts" };
+  // A value in the preferred unit, for display only: same dimension, exact factor, rounded, marked ≈.
+  function shownIn(q, unit) {
+    if (!q || !unit || q.u === unit || !FACTOR[q.u] || !FACTOR[unit] || dimensionOf(q.u) !== dimensionOf(unit)) return null;
+    const v = (Number(q.v) * FACTOR[q.u]) / FACTOR[unit];
+    const digits = v >= 100 ? 0 : v >= 10 ? 1 : 2;
+    return t("units.approx", { value: v.toFixed(digits), unit: t(`unit.${unit}.short`, { count: v }) });
+  }
 
   // ---------- state ----------
   const today = "2026-11-07";
@@ -234,18 +285,24 @@
   }
 
   // ---------- validation of typed input ----------
-  function parseAmount(text, currentUnit) {
+  // A quantity, optionally with a unit typed after it ("1.5 kg"). The unit
+  // select supplies the unit otherwise. `dims` are the dimensions the
+  // ingredient may be measured in.
+  function parseAmount(text, currentUnit, dims) {
     const s = text.trim();
     if (!s) return { error: t("amount.error.empty") };
-    const m = s.match(/^([0-9][0-9.,]*)\s*([A-Za-z]+)?$/);
+    const m = s.match(/^([0-9][0-9.,]*)\s*([A-Za-z][A-Za-z .]*)?$/);
     if (!m) return { error: t("amount.error.notNumber", { text: s }) };
     const [, num, rawUnit] = m;
     if (num.includes(",")) return { error: t("amount.error.comma", { text: num }) };
     if (!/^\d+(\.\d+)?$/.test(num)) return { error: t("amount.error.notNumber", { text: s }) };
+    const fits = () => dims.flatMap((d) => UNITS[d]).map((u) => t(`unit.${u}.short`, { count: 2 })).join(", ");
     const unit = rawUnit ? canonicalUnit(rawUnit) : currentUnit;
-    if (!unit) return { error: t("amount.error.unknownUnit", { unit: rawUnit, examples: UNITS[dimensionOf(currentUnit)].join(", ") }) };
-    const dim = dimensionOf(currentUnit);
-    if (dimensionOf(unit) !== dim) return { error: t("amount.error.dimension", { unit, expected: t(`dimension.${dim}`), examples: UNITS[dim].join(", ") }) };
+    if (!unit) return { error: t("amount.error.unknownUnit", { unit: rawUnit.trim(), examples: fits() }) };
+    if (!dims.includes(dimensionOf(unit))) {
+      return { error: t("amount.error.dimension", { unit: t(`unit.${unit}.short`, { count: 2 }), measured: t(`dimension.${dimensionOf(unit)}`),
+        expected: dims.map((d) => t(`dimension.${d}`)).join(t("list.or")), examples: fits() }) };
+    }
     if (/^0+(\.0+)?$/.test(num)) return { error: t("amount.error.zero") };
     const v = num.replace(/^0+(?=\d)/, "").replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "");
     return { value: { v, u: unit } };
@@ -273,6 +330,7 @@
   function route() {
     const parts = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean);
     if (parts[0] === "recipe" && parts[1]) return { view: parts[2] === "review" ? "review" : "editor", id: decodeURIComponent(parts[1]) };
+    if (parts[0] === "preferences") return { view: "preferences" };
     return { view: "library" };
   }
   const go = (hash) => { location.hash = hash; };
@@ -298,6 +356,7 @@
     const main = document.getElementById("view");
     let html;
     if (r.view === "library") html = libraryView();
+    else if (r.view === "preferences") html = preferencesView();
     else if (!findRecipe(r.id)) html = notFoundView();
     else if (r.view === "editor") html = editorView(r.id);
     else html = reviewView(r.id);
@@ -332,6 +391,7 @@
       id ? link(`#/recipe/${encodeURIComponent(id)}`, `${tx("nav.editor")}<span class="rail-sub">${user(working(id).name, working(id).lang)}</span>`, r.view === "editor") : "",
       id ? link(`#/recipe/${encodeURIComponent(id)}/review`, tx("nav.review"), r.view === "review",
         changes ? ` <span class="count">${tx("nav.changeCount", { count: changes })}</span>` : "") : "",
+      link("#/preferences", tx("nav.preferences"), r.view === "preferences"),
     ].join("");
   }
 
@@ -482,13 +542,35 @@
     return [];
   }
 
-  function amountField(id, a, name, stageName, extraClass = "") {
-    const key = extraClass ? `amt-i-${a.id}` : `amt-${a.id}`; const err = store.fieldErrors[key];
-    return `<div class="amount ${extraClass}">
-      <input type="text" inputmode="decimal" class="input-amount${err ? " is-invalid" : ""}" value="${esc(err ? err.text : qty(a.amount))}"
+  // "pounds (lb)"; a unit whose name is its symbol ("IBU") is named once.
+  function unitLabel(u) {
+    const long = t(`unit.${u}.long`, { count: 2 }); const short = t(`unit.${u}.short`, { count: 2 });
+    return esc(long === short ? long : `${long} (${short})`);
+  }
+
+  // Unit options grouped by what they measure (Weight, Volume, Count); only
+  // the dimensions this ingredient may use. `current` is always offered.
+  function unitOptions(dims, current) {
+    return dims.map((d) => {
+      const units = UNITS[d].slice(); if (current && dimensionOf(current) === d && !units.includes(current)) units.push(current);
+      return `<optgroup label="${tx(`dimension.group.${d}`)}">${units.map((u) =>
+        `<option value="${esc(u)}"${u === current ? " selected" : ""}>${unitLabel(u)}</option>`).join("")}</optgroup>`;
+    }).join("");
+  }
+
+  // Quantity and unit: two controls, grouped under the addition's name (§3.9).
+  function amountField(id, a, name, stageName, kind, extraClass = "") {
+    const pre = extraClass ? "i-" : "";
+    const key = `amt-${pre}${a.id}`; const ukey = `unit-${pre}${a.id}`; const gid = `grp-${pre}${a.id}`;
+    const err = store.fieldErrors[key];
+    return `<div class="amount ${extraClass}" role="group" aria-labelledby="${gid}">
+      <span id="${gid}" class="sr-only">${tx("field.amountOf", { name, stage: stageName })}</span>
+      <span class="amount-inline"><input type="text" inputmode="decimal" class="input-amount${err ? " is-invalid" : ""}" value="${esc(err ? err.text : a.amount.v)}"
         data-commit="amount" data-addition="${esc(a.id)}" data-key="${key}" data-recipe="${esc(id)}"
-        aria-label="${esc(t("field.amountOf", { name, stage: stageName }))}" aria-describedby="${err ? `${key}-err ` : ""}amount-hint"
+        aria-label="${tx("field.quantity")}" aria-describedby="${err ? `${key}-err ` : ""}amount-hint"
         ${err ? 'aria-invalid="true"' : ""} spellcheck="false" autocomplete="off">
+      <select class="input-unit" data-commit="unit" data-addition="${esc(a.id)}" data-key="${ukey}" data-recipe="${esc(id)}"
+        aria-label="${tx("field.unit")}">${unitOptions(dimsFor(kind), a.amount.u)}</select></span>
       ${err ? `<p class="field-error" id="${key}-err"><span aria-hidden="true">✕</span> ${esc(err.message)}</p>` : ""}
     </div>`;
   }
@@ -506,7 +588,7 @@
         return `<tr class="${selected ? "is-selected" : ""}">
           <th scope="row"><button type="button" class="link-btn" data-action="select" data-type="addition" data-id="${esc(a.id)}" data-key="ing-${esc(a.id)}"
             aria-pressed="${selected}">${user(i.name, r.lang)}</button></th>
-          <td>${amountField(id, a, i.name, s.name)}</td>
+          <td>${amountField(id, a, i.name, s.name, i.kind)}</td>
           <td><select data-commit="stage" data-addition="${esc(a.id)}" data-recipe="${esc(id)}" data-key="stg-${esc(a.id)}"
             aria-label="${esc(t("field.stageOf", { name: i.name }))}">${r.stages.map((x) => `<option value="${esc(x.id)}"${x.id === a.stage ? " selected" : ""}>${esc(x.name)}</option>`).join("")}</select></td>
           <td>${a.timing ? user(a.timing, r.lang) : `<span class="muted">${tx("value.none")}</span>`}</td>
@@ -603,7 +685,8 @@
       body = `<h2 id="insp-h">${user(i.name, r.lang)}</h2>
         <p class="muted">${tx(`kind.${i.kind}`, { count: 1 })} · ${tx("inspector.catalogNone")}</p>
         <h3>${tx("inspector.thisAddition")}</h3>
-        <div class="field"><span class="label">${tx("field.amount")}</span>${amountField(id, a, i.name, s.name, "in-inspector")}</div>
+        <div class="field"><span class="label">${tx("field.amount")}</span>${amountField(id, a, i.name, s.name, i.kind, "in-inspector")}
+          ${shownIn(a.amount, unitPrefs.values[KIND_CATEGORY[i.kind]]) ? `<p class="hint">${tx("units.shownIn", { value: shownIn(a.amount, unitPrefs.values[KIND_CATEGORY[i.kind]]), stored: qty(a.amount) })}</p>` : ""}</div>
         <dl class="facts"><dt>${tx("field.stage")}</dt><dd>${user(s.name, r.lang)}</dd><dt>${tx("col.timing")}</dt><dd>${a.timing ? user(a.timing, r.lang) : tx("value.none")}</dd></dl>
         ${props ? `<h3>${tx("inspector.properties")}</h3>${props}` : ""}
         <p class="hint">${tx("inspector.unknownNote")}</p>`;
@@ -632,7 +715,7 @@
         <dl class="facts">
           <dt>${tx("field.beverage")}</dt><dd>${tx("beverage.beer")}</dd>
           <dt>${tx("field.style")}</dt><dd>${r.style ? user(r.style, r.lang) : tx("value.none")}</dd>
-          <dt>${tx("field.batchVolume")}</dt><dd>${r.batch ? esc(qty(r.batch)) : tx("value.unknown")}</dd>
+          <dt>${tx("field.batchVolume")}</dt><dd>${r.batch ? esc(qty(r.batch)) + (shownIn(r.batch, unitPrefs.values.liquids) ? ` <span class="muted">(${tx("units.inYours", { value: shownIn(r.batch, unitPrefs.values.liquids) })})</span>` : "") : tx("value.unknown")}</dd>
           <dt>${tx("field.equipment")}</dt><dd>${tx("value.noneSelected")}</dd>
           <dt>${tx("field.language")}</dt><dd>${tx("language.en")}</dd>
         </dl>
@@ -755,13 +838,19 @@
     const r = working(id);
     if (kind === "amount") {
       const a = add(r, el.dataset.addition);
-      if (el.value === qty(a.amount)) { delete store.fieldErrors[key]; return; }
-      const p = parseAmount(el.value, a.amount.u);
+      if (el.value === a.amount.v) { delete store.fieldErrors[key]; return; }
+      const p = parseAmount(el.value, a.amount.u, dimsFor(ing(r, a.ing).kind));
       if (p.error) { store.fieldErrors[key] = { message: p.error, text: el.value }; render(); return; }
       delete store.fieldErrors[key];
       if (p.value.v === a.amount.v && p.value.u === a.amount.u) { render(); return; }
       run(id, { op: "set_addition_amount", addition: a.id, amount: p.value, focus: key },
         t("status.amountChanged", { name: ing(r, a.ing).name, before: qty(a.amount), after: qty(p.value) }));
+    } else if (kind === "unit") {
+      // A new unit keeps the number: nothing is converted (§3.9).
+      const a = add(r, el.dataset.addition); const next = { v: a.amount.v, u: el.value };
+      if (next.u === a.amount.u) return;
+      run(id, { op: "set_addition_amount", addition: a.id, amount: next, focus: key },
+        t("status.unitChanged", { name: ing(r, a.ing).name, before: qty(a.amount), after: qty(next) }));
     } else if (kind === "property") {
       const i = ing(r, el.dataset.ingredient); const prop = el.dataset.property; const cur = i.props[prop];
       if (el.value === (cur ? cur.v : "")) { delete store.fieldErrors[key]; return; }
@@ -801,11 +890,19 @@
       <h2 id="dlg-add-h">${tx("addIngredient.title")}</h2>
       <p class="hint">${tx("addIngredient.catalogNote")}</p>
       <div class="error-summary" role="alert" hidden tabindex="-1"></div>
-      <div class="field"><label for="ai-kind">${tx("addIngredient.kind")}</label>
-        <select id="ai-kind" name="kind">${KINDS.map((k) => `<option value="${k}">${tx(`kind.${k}`, { count: 1 })}</option>`).join("")}</select></div>
+      <div class="field"><label for="ai-type">${tx("addIngredient.type")}</label>
+        <select id="ai-type" name="type">${KINDS.map((k) => `<optgroup label="${tx(`kind.${k}`, { count: 2 })}">${ADD_TYPES.filter((x) => x.kind === k)
+          .map((x) => `<option value="${x.id}">${tx(`addType.${x.id}`)}</option>`).join("")}</optgroup>`).join("")}</select></div>
       <div class="field"><label for="ai-name">${tx("field.name")}</label><input id="ai-name" name="name" type="text" autocomplete="off" lang="${esc(r.lang)}" dir="auto"></div>
-      <div class="field"><label for="ai-amount">${tx("field.amount")}</label><input id="ai-amount" name="amount" type="text" inputmode="decimal" autocomplete="off" aria-describedby="ai-amount-hint">
-        <p class="hint" id="ai-amount-hint">${tx("addIngredient.amountHint")}</p></div>
+      <fieldset class="field amount-set"><legend>${tx("field.amount")}</legend>
+        <div class="amount-pair">
+          <div class="field"><label for="ai-amount">${tx("field.quantity")}</label>
+            <input id="ai-amount" name="amount" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" aria-describedby="ai-amount-hint"></div>
+          <div class="field"><label for="ai-unit">${tx("field.unit")}</label><select id="ai-unit" name="unit" aria-describedby="ai-unit-hint"></select></div>
+        </div>
+        <p class="hint" id="ai-amount-hint"></p>
+        <p class="hint" id="ai-unit-hint"></p>
+      </fieldset>
       <div class="field"><label for="ai-stage">${tx("field.stage")}</label>
         <select id="ai-stage" name="stage">${r.stages.map((s) => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join("")}</select></div>
       <div class="field"><label for="ai-timing">${tx("col.timing")} <span class="muted">${tx("field.optional")}</span></label><input id="ai-timing" name="timing" type="text" autocomplete="off" lang="${esc(r.lang)}" dir="auto"></div>
@@ -813,8 +910,37 @@
         <button type="button" class="btn" data-action="close-dialog">${tx("action.cancel")}</button></div>
     </form>`;
     dlg.setAttribute("aria-labelledby", "dlg-add-h");
+    refreshAddUnits(dlg.querySelector("form"), false);
+    dlg.querySelector("#ai-amount").addEventListener("input", (e) => {
+      // Typing a unit after the number ("1.5 kg") sets the unit select.
+      const m = e.target.value.trim().match(/^[0-9][0-9.,]*\s*([A-Za-z][A-Za-z .]*)$/);
+      const u = m && canonicalUnit(m[1]); const sel = dlg.querySelector("#ai-unit");
+      if (u && [...sel.options].some((o) => o.value === u) && sel.value !== u) { sel.value = u; sel.dataset.touched = "1"; refreshAddHint(e.target.form); }
+    });
     dlg.showModal();
     dlg.querySelector("#ai-name").focus();
+  }
+
+  const addTypeOf = (form) => ADD_TYPES.find((x) => x.id === form.querySelector("#ai-type").value);
+  // Unit list for the chosen type, defaulting to the preference for its category.
+  function refreshAddUnits(form, announceIt) {
+    const type = addTypeOf(form); const sel = form.querySelector("#ai-unit");
+    const keep = sel.dataset.touched && sel.value;
+    const def = unitPrefs.values[type.category];
+    const dims = dimsFor(type.kind);
+    const current = keep && dims.includes(dimensionOf(keep)) ? keep : def;
+    sel.innerHTML = unitOptions(dims, current);
+    if (!keep || current !== keep) delete sel.dataset.touched;
+    refreshAddHint(form);
+    if (announceIt) announce(t("addIngredient.unitFollows", { unit: t(`unit.${sel.value}.long`, { count: 2 }) }));
+  }
+  function refreshAddHint(form) {
+    const type = addTypeOf(form); const sel = form.querySelector("#ai-unit");
+    const def = unitPrefs.values[type.category];
+    form.querySelector("#ai-amount-hint").textContent = t("addIngredient.quantityHint", { example: t(`example.${sel.value}`) });
+    form.querySelector("#ai-unit-hint").textContent = sel.value === def
+      ? t("addIngredient.unitDefault", { category: t(`unitPref.${type.category}`) })
+      : t("addIngredient.unitChosen", { unit: t(`unit.${def}.long`, { count: 2 }), category: t(`unitPref.${type.category}`) });
   }
 
   function submitAddIngredient(form) {
@@ -822,13 +948,9 @@
     const errors = [];
     const name = String(f.get("name")).trim();
     if (!name) errors.push({ field: "ai-name", message: t("name.error.ingredient") });
-    const kind = String(f.get("kind"));
-    const defaultUnit = kind === "culture" ? "packet" : "g";
-    const amountText = String(f.get("amount"));
+    const type = addTypeOf(form); const kind = type.kind;
     let amount = null;
-    const typedUnit = amountText.trim().match(/[A-Za-z]+$/);
-    const parsed = amountText.trim() && !typedUnit ? { error: t("addIngredient.error.unit", { example: kind === "culture" ? "1 packet" : "25 g" }) }
-      : parseAmount(amountText, (typedUnit && canonicalUnit(typedUnit[0])) || defaultUnit);
+    const parsed = parseAmount(String(f.get("amount")), String(f.get("unit")), dimsFor(kind));
     if (parsed.error) errors.push({ field: "ai-amount", message: parsed.error }); else amount = parsed.value;
     form.querySelectorAll(".field-error").forEach((e) => e.remove());
     form.querySelectorAll("[aria-invalid]").forEach((e) => { e.removeAttribute("aria-invalid"); e.setAttribute("aria-describedby", (e.getAttribute("aria-describedby") || "").replace(/\S+-err/g, "").trim()); });
@@ -895,6 +1017,7 @@
       );
     }
     list.push(
+      { key: "palette.preferences", run: () => go("#/preferences") },
       { key: "palette.density", run: () => setPref("density", document.documentElement.dataset.density === "compact" ? "comfortable" : "compact") },
       { key: "palette.regions", shortcut: "F6", run: () => cycleRegion(1) },
     );
@@ -968,6 +1091,71 @@
     }
   }
 
+  // ----- Measurement units (UQ4a). Display and default entry only: nothing
+  // here touches a recipe, a revision, or its hash. -----
+  function saveUnitPrefs() { try { localStorage.setItem("ui-prototype.units", JSON.stringify(unitPrefs)); } catch (_) { /* storage unavailable: fine */ } }
+  function loadUnitPrefs() {
+    let saved = null;
+    try { saved = JSON.parse(localStorage.getItem("ui-prototype.units") || "null"); } catch (_) { /* ignore */ }
+    if (saved && PRESETS[saved.preset] && saved.values) {
+      unitPrefs = { preset: saved.preset, values: { ...PRESETS[saved.preset] } };
+      for (const k of PREF_KEYS) if (unitChoices(k).includes(saved.values[k])) unitPrefs.values[k] = saved.values[k];
+    } else {
+      // Regional default (UQ4): US brewing for en-US, Metric elsewhere.
+      const us = /^en-US$/i.test(navigator.language || "");
+      unitPrefs = { preset: us ? "us" : "metric", values: { ...PRESETS[us ? "us" : "metric"] } };
+    }
+  }
+  function choosePreset(value) {
+    if (value === "custom") { announce(t("units.customKept")); return; }
+    unitPrefs = { preset: value, values: { ...PRESETS[value] } };
+    saveUnitPrefs(); store.pendingFocus = `preset-${value}`; render();
+    announce(t("units.presetChosen", { preset: t(`units.preset.${value}`) }));
+  }
+  function setUnitPref(key, value) {
+    unitPrefs.values[key] = value; saveUnitPrefs();
+    store.pendingFocus = `up-${key}`; render();
+    const n = differences().length;
+    announce(t("units.changed", { name: t(`unitPref.${key}`), unit: t(`unit.${value}.long`, { count: 2 }) }) + " "
+      + (n ? t("units.nowCustom", { count: n, preset: t(`units.preset.${unitPrefs.preset}`) }) : t("units.matchesPreset", { preset: t(`units.preset.${unitPrefs.preset}`) })));
+  }
+  function preferencesView() {
+    const diffs = differences(); const custom = diffs.length > 0;
+    const base = t(`units.preset.${unitPrefs.preset}`);
+    const row = (k) => {
+      const v = unitPrefs.values[k]; const pv = PRESETS[unitPrefs.preset][k]; const changed = v !== pv;
+      const choices = unitChoices(k);
+      const opts = CATEGORY_DIMS[k] ? unitOptions(CATEGORY_DIMS[k], v)
+        : choices.map((u) => `<option value="${esc(u)}"${u === v ? " selected" : ""}>${unitLabel(u)}</option>`).join("");
+      return `<tr${changed ? ' class="is-changed"' : ""}>
+        <th scope="row"><label for="up-${k}">${tx(`unitPref.${k}`)}</label></th>
+        <td><select id="up-${k}" data-unit-pref="${k}" data-key="up-${k}" aria-describedby="up-${k}-state${MESSAGES[`unitPref.${k}.note`] ? ` up-${k}-note` : ""}"
+          ${choices.length < 2 ? 'aria-disabled="true"' : ""}>${opts}</select>
+          ${MESSAGES[`unitPref.${k}.note`] ? `<p class="hint" id="up-${k}-note">${tx(`unitPref.${k}.note`)}</p>` : ""}</td>
+        <td id="up-${k}-state">${changed ? `<span class="badge badge-neutral"><span aria-hidden="true">≠</span> ${tx("units.differs", { preset: base, unit: t(`unit.${pv}.short`, { count: 2 }) })}</span>`
+          : `<span class="muted">${tx("units.asPreset")}</span>`}</td></tr>`;
+    };
+    const table = (caption, keys) => `<div class="table-wrap"><table class="data prefs">
+      <caption>${tx(caption)}</caption>
+      <thead><tr><th scope="col">${tx("units.col.what")}</th><th scope="col">${tx("units.col.unit")}</th><th scope="col">${tx("units.col.state")}</th></tr></thead>
+      <tbody>${keys.map(row).join("")}</tbody></table></div>`;
+    return `
+      <div class="view-head"><h1 tabindex="-1">${tx("prefs.title")}</h1></div>
+      <section class="panel" aria-labelledby="units-h">
+        <h2 id="units-h">${tx("units.title")}</h2>
+        <p>${tx("units.intro")}</p>
+        <fieldset class="presets"><legend>${tx("units.preset")}</legend>
+          ${["us", "metric", "custom"].map((p) => `<label class="check"><input type="radio" name="unit-preset" value="${p}" data-key="preset-${p}"
+            ${(custom ? p === "custom" : p === unitPrefs.preset) ? "checked" : ""}> ${tx(`units.preset.${p}`)}</label>`).join("")}
+        </fieldset>
+        <p id="preset-state" class="preset-state">${custom ? tx("units.customState", { count: diffs.length, preset: base }) : tx("units.presetState", { preset: base })}</p>
+        ${custom ? `<p><button type="button" class="btn" data-action="reset-units" data-key="reset-units">${tx("units.reset", { preset: base })}</button></p>` : ""}
+        ${table("units.entryCaption", Object.keys(CATEGORY_DIMS))}
+        ${table("units.displayCaption", Object.keys(MEASURES))}
+        <p class="hint">${tx("units.never")}</p>
+      </section>`;
+  }
+
   // ---------- events ----------
   function onClick(e) {
     const el = e.target.closest("[data-action]");
@@ -1036,6 +1224,7 @@
         return render();
       }
       case "palette": return openPalette();
+      case "reset-units": return choosePreset(unitPrefs.preset);
       case "reset": resetData(); announce(t("status.reset")); go("#/library"); return render();
       default: return undefined;
     }
@@ -1058,7 +1247,7 @@
     const typing = e.target.matches && e.target.matches("input[type=text], textarea") && e.target.value !== e.target.defaultValue;
     if (mod && !typing && (e.key.toLowerCase() === "y" || (e.key.toLowerCase() === "z" && e.shiftKey))) { e.preventDefault(); redo(id); return; }
     if (mod && !typing && e.key.toLowerCase() === "z") { e.preventDefault(); undo(id); return; }
-    if (e.target.dataset && e.target.dataset.commit) {
+    if (e.target.dataset && e.target.dataset.commit && e.target.tagName === "INPUT") {
       if (e.key === "Enter") { e.preventDefault(); commitField(e.target); }
       else if (e.key === "Escape") { e.target.value = e.target.defaultValue; delete store.fieldErrors[e.target.dataset.key]; render(); announce(t("status.editCancelled")); }
     }
@@ -1078,6 +1267,11 @@
       return run(id, { op: "move_addition", addition: a.id, stage: el.value, focus: el.dataset.key },
         t("status.movedAddition", { name: ing(r, a.ing).name, from, to }));
     }
+    if (el.dataset.commit === "unit") return commitField(el);
+    if (el.dataset.unitPref) return setUnitPref(el.dataset.unitPref, el.value);
+    if (el.name === "unit-preset") return choosePreset(el.value);
+    if (el.id === "ai-type") return refreshAddUnits(el.form, true);
+    if (el.id === "ai-unit") { el.dataset.touched = "1"; return refreshAddHint(el.form); }
     if (el.dataset.input === "filter") { store.filter = el.value; return render(); }
     if (el.dataset.input === "graph") { store.graph = el.checked; return render(); }
     if (el.dataset.pref) return setPref(el.dataset.pref, el.value);
@@ -1099,7 +1293,7 @@
     const el = e.target;
     // Commit only what the person typed: a field whose value still equals what
     // was rendered has nothing to commit (and may be stale after undo).
-    if (rendering || !el.dataset || !el.dataset.commit || el.dataset.commit === "stage") return;
+    if (rendering || !el.dataset || !el.dataset.commit || el.dataset.commit === "stage" || el.dataset.commit === "unit") return;
     if (el.value !== el.defaultValue && document.body.contains(el)) {
       const next = e.relatedTarget;
       if (next && next.dataset && next.dataset.key) store.pendingFocus = next.dataset.key;
@@ -1124,6 +1318,7 @@
     resetData();
     fillStatic();
     loadPrefs();
+    loadUnitPrefs();
     document.addEventListener("click", onClick);
     document.addEventListener("keydown", onKeydown);
     document.addEventListener("change", onChange);

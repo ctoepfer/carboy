@@ -69,7 +69,7 @@
     b.stage("packaging", "Packaging", [o.carb]);
     for (const [name, g, color, ppg, where, timing] of o.grain) b.add("fermentable", name, g, "g", malt(color, ppg), where, timing);
     for (const [name, g, aa, where, timing] of o.hops) b.add("hop", name, g, "g", hop(aa), where, timing);
-    for (const [name, count, timing] of o.cultures) b.add("culture", name, count, "packet", {}, "fermentation", timing);
+    for (const [name, count, timing] of o.cultures) b.add("culture", name, count, "package", {}, "fermentation", timing);
     (o.notes || []).forEach((t) => b.note(t));
     return r;
   }
@@ -238,8 +238,8 @@
       b.add("hop", "Cascade", "40", "g", hop("6"), whirl, "Hop stand");
       b.add("hop", "East Kent Goldings", "30", "g", hop("5"), whirl, "Hop stand");
       b.add("hop", "Experimental hop, code unknown", "40", "g", hop(null), whirl, "Hop stand");
-      b.add("culture", "SafLager W-34/70 (11.5 g)", "3", "packet", {}, primary, "At pitch");
-      b.add("culture", "LalBrew Abbaye (11 g)", "1", "packet", {}, primary, "Day 3");
+      b.add("culture", "SafLager W-34/70 (11.5 g)", "3", "package", {}, primary, "At pitch");
+      b.add("culture", "LalBrew Abbaye (11 g)", "1", "package", {}, primary, "Day 3");
       b.add("hop", "Cascade", "60", "g", hop("6"), dry, "Dry hop, day 1");
       b.add("hop", "Experimental hop, code unknown", "60", "g", hop(null), dry, "Dry hop, day 1");
       b.add("hop", "Hallertau Mittelfrüh", "30", "g", hop("4"), dry, "Dry hop, day 4");
