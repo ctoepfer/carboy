@@ -308,6 +308,106 @@ function check(name, cond, extra = '') { if (!cond) failures++; console.log(`${c
     await page.goto('file://' + ROOT + '#/recipe/apa-ag');
     await page.waitForSelector('.doc-head');
 
+    // Process temperature timeline (§3.8). Start from fresh sample data.
+    await page.goto('file://' + ROOT + '#/library'); await page.reload();
+    const unedited = await page.evaluate(async () => {
+      const bad = []; const go = (h) => new Promise((ok) => { location.hash = h; setTimeout(ok, 60); });
+      for (const r of window.PROTOTYPE_DATA.build()) {
+        await go(`#/recipe/${r.id}`);
+        const shown = [...document.querySelectorAll('.stage-list .steps li')].map((x) => x.textContent.trim());
+        const want = r.stages.flatMap((x) => x.steps.map((y) => y.text));
+        if (shown.join('|') !== want.join('|')) bad.push(`${r.id}: ${shown.join('|')} <> ${want.join('|')}`);
+      }
+      return bad;
+    });
+    check('timeline: unedited steps read exactly as written, all recipes', unedited.length === 0, unedited.join('; '));
+    await page.goto('file://' + ROOT + '#/recipe/apa-ag');
+    await page.waitForSelector('.tl');
+    const tl = await page.evaluate(() => ({ points: document.querySelectorAll('.tl-point').length, gaps: document.querySelectorAll('.tl-gap').length, runs: document.querySelectorAll('.tl-line polyline').length, ranges: document.querySelectorAll('.tl-range').length, unit: document.querySelector('.tl-unit').textContent }));
+    check('timeline: 4 stated temperatures, 2 marked gaps, 2 ranges, no made-up values', tl.points === 4 && tl.gaps === 2 && tl.ranges === 2 && tl.runs === 1, JSON.stringify(tl));
+    check('timeline: axis in the preferred unit', tl.unit === '°F', tl.unit);
+    const pt = page.locator('.tl-point').first(); const ptKey = await pt.getAttribute('data-key'); const stepId = ptKey.slice(3);
+    check('timeline: point name has the stored and the preferred value', /Step 1 of 6: Mash\. Temperature: 66\.7 °C, ≈ 152 °F\. Duration: 60 min\./.test(await pt.getAttribute('aria-label')), await pt.getAttribute('aria-label'));
+    // Keyboard: arrows move, Enter opens the field, typing changes the value.
+    await pt.focus(); await page.keyboard.press('ArrowRight');
+    check('timeline: arrow keys move between points and change nothing', (await page.evaluate(() => document.activeElement.dataset.tl)) === '1' && /Saved as/.test(await page.textContent('.save-state')));
+    await page.keyboard.press('Home'); await page.keyboard.press('Enter'); await page.waitForTimeout(80);
+    const tKey = `temp-${stepId}`;
+    check('timeline: Enter opens the temperature field', (await focusedKey()) === tKey, await focusedKey());
+    check('timeline: selection shared with list and inspector', await page.evaluate((k) => document.querySelector(`[data-key="step-${k}"]`).getAttribute('aria-pressed') === 'true' && /Step 1 of 1/.test(document.querySelector('.inspector').textContent), stepId));
+    if (eng === 'chromium') await axe('timeline step selected');
+    for (const [input, re] of [['warm', /isn't a temperature/], ['70-60', /higher than the first/], ['66,7', /comma is ambiguous/]]) {
+      await page.fill(`[data-key="${tKey}"]`, input); await page.keyboard.press('Enter'); await page.waitForTimeout(60);
+      check(`timeline: "${input}" refused with message`, re.test(await page.textContent('.tl-editor .field-error')));
+    }
+    await page.keyboard.press('Escape'); await page.waitForTimeout(60);
+    await page.fill(`[data-key="${tKey}"]`, '65'); await page.keyboard.press('Enter');
+    s = await waitStatus(/to 65 °C/);
+    check('timeline: temperature edited, unit kept', /Mash: Temperature changed from 66\.7 °C to 65 °C/.test(s), s);
+    check('timeline: the process list follows', /65 °C for 60 min/.test(await page.textContent('.stage-list')));
+    await page.selectOption(`[data-key="${tKey}-u"]`, 'F');
+    s = await waitStatus(/converted/);
+    check('timeline: unit change converts, same temperature', /65 °C converted to 149 °F\. Same temperature/.test(s), s);
+    await page.selectOption(`[data-key="dur-${stepId}-u"]`, 'h');
+    s = await waitStatus(/Same duration/);
+    check('timeline: duration converts, same duration', /60 min converted to 1 hour\./.test(s), s);
+    for (let i = 0; i < 3; i++) await page.click('[data-key=undo]');
+    check('timeline: three undos restore the saved recipe', /Saved as/.test(await page.textContent('.save-state')) && /66\.7 °C for 60 min/.test(await page.textContent('.stage-list')));
+    // Dragging: one command, stored unit kept, one undo; Escape cancels.
+    const dragBy = async (sel, dy, { escape = false } = {}) => {
+      const loc = page.locator(sel); await loc.scrollIntoViewIfNeeded(); const b = await loc.boundingBox();
+      const x = b.x + b.width / 2; const y = b.y + b.height / 2;
+      await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x, y + dy / 2, { steps: 4 }); await page.mouse.move(x, y + dy, { steps: 4 });
+      if (escape) await page.keyboard.press('Escape');
+      await page.mouse.up(); await page.waitForTimeout(120);
+    };
+    const ptSel = `[data-key="${ptKey}"]`;
+    await dragBy(ptSel, 40);
+    s = await waitStatus(/changed from/);
+    const dragged = Number((s.match(/to (\d+) °C/) || [])[1]);
+    check('timeline: drag down lowers it by whole degrees of the stored unit', dragged < 66 && dragged > 40, s);
+    check('timeline: a drag is one change; focus stays on the point', /1 unsaved change/.test(await page.textContent('.save-state')) && (await focusedKey()) === ptKey, await focusedKey());
+    await page.keyboard.press(`${mod}+z`); await waitStatus(/Undid/);
+    check('timeline: one undo reverts the drag', /Saved as/.test(await page.textContent('.save-state')));
+    await dragBy(ptSel, 40, { escape: true });
+    check('timeline: Escape cancels a drag', /Saved as/.test(await page.textContent('.save-state')) && /152 °F/.test(await page.textContent(`${ptSel} .tl-temp`)));
+    const rangeKey = await page.$$eval('.tl-point', (p) => p[2].dataset.key);
+    await dragBy(`[data-key="${rangeKey}"]`, -30);
+    s = await waitStatus(/18–19 °C to/);
+    const rm = s.match(/to (\d+)–(\d+) °C/) || [];
+    check('timeline: dragging a range moves both ends', Number(rm[1]) > 18 && rm[2] - rm[1] === 1, s);
+    await page.keyboard.press(`${mod}+z`); await waitStatus(/Undid/);
+    // A gap is filled only by the person.
+    await page.click('.tl-gap >> nth=0');
+    const gapKey = await focusedKey();
+    check('timeline: a gap opens an empty field in the preferred unit', /^temp-/.test(gapKey) && (await page.inputValue(`[data-key="${gapKey}"]`)) === '' && (await page.inputValue(`[data-key="${gapKey}-u"]`)) === 'F');
+    await page.keyboard.type('212'); await page.keyboard.press('Enter');
+    s = await waitStatus(/212/);
+    check('timeline: gap filled', /Boil: Temperature changed from Not given to 212 °F/.test(s) && (await page.$$('.tl-gap')).length === 1 && /60 min, 212 °F/.test(await page.textContent('.stage-list')), s);
+    await page.click('[data-key=review]'); await page.waitForSelector('.diff');
+    check('timeline: change shown in review', /Temperature/.test(await page.textContent('.diff')) && /212 °F/.test(await page.textContent('.diff')));
+    await page.click('[data-key=revert-0]');
+    check('timeline: revert clears it', !(await page.$('.diff')));
+    await page.goto('file://' + ROOT + '#/recipe/apa-ag'); await page.waitForSelector('.tl');
+    await page.click('[data-key=tl-table]');
+    check('timeline: table has every step', (await page.$$('.tl table tbody tr')).length === 6);
+    if (eng === 'chromium') await axe('timeline table');
+    await page.locator('.tl').screenshot({ path: `${OUT}/${eng}-timeline.png` });
+    await page.click('[data-key=tl-table]');
+    // Hidden timeline: the list and inspector still edit.
+    await page.uncheck('[data-key=timeline-toggle]');
+    await page.click(`[data-key="step-${stepId}"]`);
+    check('timeline hidden: inspector has the fields', await page.isVisible(`.inspector [data-key="${tKey}"]`));
+    if (eng === 'chromium') await axe('timeline hidden, step in inspector');
+    await page.check('[data-key=timeline-toggle]');
+    await page.goto('file://' + ROOT + '#/recipe/schwarz'); await page.waitForSelector('.tl');
+    check('timeline: no stated temperature, no line and no axis values', (await page.$$('.tl-point, .tl-line polyline, .tl-axis span:not(.tl-unit)')).length === 0 && (await page.$$('.tl-gap')).length === 2);
+    await page.goto('file://' + ROOT + '#/recipe/long'); await page.waitForSelector('.tl');
+    if (eng === 'chromium') await axe('timeline long recipe');
+    await page.locator('.tl-point').last().click(); await page.waitForTimeout(120);
+    check('timeline: a wide chart keeps its scroll position after selecting', await page.evaluate(() => { const b = document.querySelector('.tl-scroll'); const c = document.querySelector('.tl-col.is-selected').getBoundingClientRect(); const w = b.getBoundingClientRect(); return b.scrollLeft > 0 && c.left >= w.left - 1 && c.right <= w.right + 1; }));
+    await page.locator('.tl').screenshot({ path: `${OUT}/${eng}-timeline-long.png` });
+
     // Palette.
     await page.keyboard.press(`${mod}+k`);
     await page.waitForSelector('#pal-q');
@@ -323,6 +423,7 @@ function check(name, cond, extra = '') { if (!cond) failures++; console.log(`${c
       await page.waitForSelector('.doc-head');
       await page.focus('[data-commit=amount]');
       await page.screenshot({ path: `${OUT}/${eng}-editor-${theme}.png` });
+      await page.locator('.tl').screenshot({ path: `${OUT}/${eng}-timeline-${theme}.png` });
       if (eng === 'chromium' && theme !== 'light') await axe(`editor ${theme}`);
     }
     await page.setViewportSize({ width: 320, height: 800 });
