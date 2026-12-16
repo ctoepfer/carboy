@@ -41,7 +41,11 @@ Marked in the page with a dashed *Simulated* badge or border:
   Select a point to edit its temperature and duration, or drag it. It shows
   only what the recipe states; a missing temperature is a marked gap. The
   sample steps are text, so `data.js` splits out their values; the native
-  format stores them typed. Not to scale in time; no ramps, no additions lane.
+  format stores them typed. Not to scale in time; no ramps.
+- **Recipe layout** (UI_DESIGN.md §3.10; *Prototype controls*): *Timeline
+  first*, the default, puts the timeline on top with ingredients, steps and
+  stages editable on it. *Tables first* is the earlier layout. Both edit the
+  same draft. The choice is remembered in the browser.
 - **Graph**: a plain stand-in for selection and keyboard behaviour. No graph
   library is chosen (D-017); dragging isn't shown.
 - **The suggestion** on the Belgian Dubbel is a made-up example of an AI
@@ -56,7 +60,7 @@ Marked in the page with a dashed *Simulated* badge or border:
   units" line in the inspector, rounded for display only. Stored amounts
   are never changed.
 
-Not in the prototype: theme and density in Preferences (they stay in Prototype controls), adding, removing and reordering steps, editing addition timing, revision history, import,
+Not in the prototype: theme and density in Preferences (they stay in Prototype controls), dragging ingredients, revision history, import,
 scaling, equipment profiles, printing, guided creation.
 
 ## Sample data
@@ -87,9 +91,9 @@ and a synthetic long recipe for layout testing, labelled *do not brew*.
 PLAYWRIGHT_MODULE=/path/to/node_modules/playwright node spikes/ui-prototype/tools/check.js chromium,firefox
 ```
 
-Results on 2026-12-15 (Linux, Playwright 1.60, Chromium 148 and Firefox 150),
-after the temperature timeline (UI_DESIGN.md §3.8): Chromium passes 122 of
-122 checks and Firefox passes 109 of 109; axe runs only in Chromium. axe-core 4.13.0
+Results on 2026-12-16 (Linux, Playwright 1.60, Chromium 148 and Firefox 150),
+after the timeline-first layout (UI_DESIGN.md §3.10): Chromium passes 173 of
+173 checks and Firefox passes 152 of 152; axe runs only in Chromium. axe-core 4.13.0
 reports no violations. The Playwright version must match the browsers it
 has installed. See UI_DESIGN.md §6 for what that does and doesn't cover.
 
