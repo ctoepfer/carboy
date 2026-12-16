@@ -1,6 +1,6 @@
 # Desktop UI Design Proposal v0
 
-- Status: **Proposed.** Open decisions UD1–UD10 (§8). UD3 is accepted (owner, 2026-11-24). UD11–UD13 are approved as design directions (owner, 2026-12-13), reconciled with D-042–D-045; they aren't implemented, and their usability tests are still to run. The §3.9 quantity and unit entry is in the prototype (2026-12-14), with its unit presets approved as UQ4a. UD12's OG adjustment policy is approved (owner, 2026-12-14; §3.7) but not implemented. Nothing else here is accepted or implemented. Separately, the UI framework is decided: React (D-010, owner, 2026-11-24); that doesn't accept this proposal.
+- Status: **Proposed.** Open decisions UD1–UD10 and UD14, timeline first (§8). UD3 is accepted (owner, 2026-11-24). UD11–UD13 are approved as design directions (owner, 2026-12-13), reconciled with D-042–D-045; they aren't implemented, and their usability tests are still to run. The §3.9 quantity and unit entry is in the prototype (2026-12-14), with its unit presets approved as UQ4a. UD12's OG adjustment policy is approved (owner, 2026-12-14; §3.7) but not implemented. Nothing else here is accepted or implemented. Separately, the UI framework is decided: React (D-010, owner, 2026-11-24); that doesn't accept this proposal.
 - Date: 2026-11-07
 - Decision owner: Charles Toepfer
 - Prototype: [`spikes/ui-prototype/`](../../spikes/ui-prototype/README.md) (throwaway; simulated behaviour labelled in the page)
@@ -370,8 +370,8 @@ UD13). What it settles for trying out, none of it decided:
   amounts (§3.9).
 - The axis fits the stated temperatures with some room at both ends, and a
   missing temperature breaks the line.
-- The lane of additions, time to scale, ramps, and adding or removing steps
-  aren't there.
+- Time to scale and ramps aren't there. Additions, and adding or removing
+  steps, are in the timeline-first layout (§3.10).
 
 ### 3.9 Entering a quantity, and unit preferences
 
@@ -524,6 +524,55 @@ language (U9, UQ4):
 This extends UQ4 ("per dimension, with regional defaults") with ingredient
 category overrides. It is **UQ4a** in USABILITY §6, approved by the owner on
 2026-12-14.
+
+### 3.10 Timeline first
+
+**Proposed 2026-12-16** (owner direction: make the temperature timeline the
+main feature of the recipe editor, and get feedback on it). In the prototype
+for testing. Whether it becomes the Phase 4 starting point is UD14, open; it
+replaces the list-first part of §5 only if accepted.
+
+**Layout.** A slim statistics strip, then the timeline, with the details of
+whatever is selected beside it. The ingredient tables and the process list
+stay below. Under 70em, the details come directly after the timeline.
+
+**On the timeline**
+
+- **Stages** are buttons above the chart. Choosing one shows its details,
+  with moving, adding a step, and removing it. A stage that still has
+  ingredients can't be removed.
+- **Temperatures** work as in §3.8, with their fields in the details panel.
+- **Ingredients** sit under their stage, with amount and timing. Choosing one
+  opens its amount, stage, timing and properties. Long stages show five, and
+  a button shows the rest.
+- **The boil** orders its additions by time. Marks on a line show how long
+  before the end each goes in, to scale, when the recipe states one boil
+  length. Timings in words are kept as written and come first, except
+  *Flameout*, which is the end.
+- **Adding** starts from the stage: *Ingredient* and *Step* buttons. New
+  stages are suggested a place in the usual order.
+- **A new recipe** offers an all-grain or extract outline. It adds stages
+  only. Temperatures, times and ingredients stay empty, as marked gaps.
+
+**What doesn't change.** Every edit is one command with one undo, shown in
+review. The tables and lists edit the same draft, so nothing needs the chart,
+a pointer or dragging (U1, WCAG 2.5.7). Values aren't made up, and stored
+amounts keep their unit.
+
+**Known limits**
+
+- Columns aren't to scale in time, and their widths are unequal, to give
+  ingredients room. A 60-minute boil and a six-week lager don't fit one scale.
+- Ingredients can't be dragged to another time or stage; the fields do it.
+- Boil timing is matched from the sample text. The native format has typed
+  timing points (RECIPE_SCHEMA §7.2), and the real editor would use those.
+- `set_steps` and `set_stages` in the prototype stand in for adding, moving
+  and renaming single steps and stages. The mapping to EDITOR_COMMANDS needs
+  confirmation, including whether an outline is one command.
+- Recipes with many steps still scroll sideways.
+
+*Prototype controls* has a **Recipe layout** switch between this and the
+tables-first layout (§5), so testers can compare them.
 
 ## 4. Visual foundation
 
@@ -721,6 +770,18 @@ layout defects, all fixed: a narrow range hidden behind its point, the
 selected column covering the line, misaligned fields, and reordered values in
 a right-to-left layout. Dragging was checked with a mouse only, not by touch.
 
+**Rechecked on 2026-12-16 on Linux** after adding the timeline-first layout
+(§3.10). The earlier checks run on the tables-first layout, and a new part
+covers the new one: page and focus order, boil marks to scale, editing
+amounts, timing, stage and temperatures from the timeline, adding, moving and
+removing steps and stages, outlines without made-up values, focus after each
+action and undo, review, and switching layout. Chromium 148 passes 173 of 173
+and Firefox 150 passes 152 of 152. axe-core 4.13.0 found 0 violations in 21
+scans. The checks and screenshots found, all fixed: fields running out of the
+details panel, focus going to the wrong button after adding an ingredient in
+Firefox, and gap labels wider than their column. At 1360 px the ingredient
+tables scroll sideways in both layouts; that isn't new.
+
 **Not checked:** WebKit (Playwright's WebKit needs system packages that
 weren't installed), any real webview (WebKitGTK, WKWebView, WebView2), macOS,
 Windows, any screen reader by ear, zoom and OS text size, forced colours, and
@@ -761,6 +822,10 @@ Windows). Everything else can also be scripted, and partly is.
 | T19 **[P]** | Ask: "Raise the fermentation temperature by a few degrees." Don't mention the timeline | Which way they choose (point, drag, or process list); the change is the one they meant; they can undo it |
 | T20 **[P]** | Ask: "What does this chart say about the boil temperature? And about how long fermentation takes?" | Reads the gap as "not given", not as a low or zero value; doesn't read column width or the line as time or a ramp |
 | T21 | By keyboard only: move along the points, open one, change its temperature and duration, undo both; then do the same on a touch screen | Each step announced once; no drag needed; touch scrolls the page and the chart without moving a point by accident |
+| T22 **[P]** | Timeline first: "The mash should be 150 °F. Change it." | Which way they choose; 150 °F is stored; they can undo it |
+| T23 **[P]** | Timeline first: "Add an ounce of Citra with 30 minutes left in the boil." | Added to the boil at 30 minutes; whether they start from the boil; whether they read the marks correctly |
+| T24 **[P]** | Timeline first: "Add a mash-out at 168 °F for 10 minutes." | A second mash step with both values; whether *Step* is understood |
+| T25 **[P]** | Show both layouts with the same recipe, then ask: "Which would you rather build a recipe in? Why?" | Their choice and reasons, in their words. Vary which layout comes first |
 
 **Settings and display (each platform):**
 
@@ -802,6 +867,7 @@ Windows). Everything else can also be scripted, and partly is.
 | UD10 | Shortcut set (§2): Ctrl/Cmd+K, S, Z, Shift+Z, F6; no single-key shortcuts by default | Yes; shown in the palette, remappable later |
 | UD11 | Edit where it's shown (§3.7): every recipe value on screen opens its editor in place, everywhere in the interface | **Approved direction (owner, 2026-12-13).** Every value editable where it's shown, with the same field always in the list or inspector. To be added to the prototype and tested before Phase 4 |
 | UD12 | *Adjust to a target* for calculated statistics (§3.7): which inputs change, and when is it enabled? | **Approved direction (owner, 2026-12-13).** Per statistic, only with an enabled forward model (D-006 or D-045) and an accepted adjustment policy. Releasing a slider finalizes a reviewable preview; *Apply* makes one atomic, undoable change of absolute commands (D-044). First candidate: OG by permitted fermentable amounts, after the basic editor works; its policy (three methods, conservative default scope) was approved 2026-12-14 (§3.7). Targets live in their own layer (D-043) |
+| UD14 | Make the timeline the main editing view (§3.10), with tables and lists below? | **Proposed (owner direction, 2026-12-16).** Decide with UD1, after brewer sessions on this layout (T12–T14, T22–T25). If accepted, it replaces "list-first" in §5, and the §3.8 view and editing, with the ingredient lane, move to the front of Phase 4 |
 | UD13 | Process temperature timeline (§3.8): which phase, and is dragging included? | **Approved direction (owner, 2026-12-13).** The view and click or keyboard editing with the Phase 4 editor (the commands exist); optional dragging with the Phase 5 graph work. Kept beside the process graph and synchronized with it. An inline SVG needs no chart or graph library |
 
 **Decided elsewhere:** D-042 to D-045 (owner, 2026-12-13: statistic
@@ -817,6 +883,10 @@ revisions), D-015 (list-only 1.0), and the
 autosave and recovery UI design.
 
 ## 9. Status of the work
+
+**Timeline first (2026-12-16).** §3.10 is proposed and in the prototype, not
+accepted (UD14). Brewer sessions use that layout. T1–T11 and T18 were written
+for the tables-first layout and need a pass on the new one.
 
 Proposal and prototype only. **No production UI exists**, nothing here is wired
 to Recipe Core, the Recipe Library, or the shell, and no part of Phase 4 is
