@@ -398,11 +398,38 @@ retested with brewers on this version.
   ("For example 11 lb"). Errors are linked to the field
   (`aria-describedby`), listed in the dialog's error summary, and read once
   (R3, R7).
-- **What you choose is what's stored.** Picking a different unit while
-  typing doesn't convert the number. "5" with kilograms selected, then
-  switched to pounds, is 5 lb. The recipe stores the typed quantity in the
-  unit entered (RECIPE_SCHEMA typed quantities). Showing it in another unit
-  is display conversion only (U10).
+- **Three different operations, never confused** (owner clarification,
+  2026-12-14):
+  1. **Entering a quantity.** Typing a number enters it in the unit
+     selected. While a *new* amount is being entered (the add-ingredient
+     dialog), changing the unit keeps the typed number, because nothing has
+     been stored yet: "5" with kilograms selected, then switched to pounds,
+     is 5 lb. Typing a number with a unit ("2 kg") into an *existing*
+     amount is also entering: it sets that quantity in that unit. That is
+     the clear way to change the actual quantity.
+  2. **Converting an existing amount.** On an amount already in the
+     recipe, choosing another unit of the **same dimension** converts it,
+     preserving the physical amount. 1 lb becomes 0.45359237 kg, not 1 kg.
+     The status says "converted … Same amount", and one undo reverts it.
+     Conversion uses Recipe Core's exact factors (RECIPE_CORE §3). The
+     prototype keeps nine significant figures, so a terminating result
+     such as 1 lb → kg is exact. Core's own rounding rule for a stored
+     conversion needs confirmation.
+  3. **Changing a display preference.** This changes no recipe data at
+     all (below).
+
+  The unit list on an existing amount says which kind of choice is which.
+  The same-dimension group is labelled "Weight: converts, same amount".
+  Other groups are labelled "Volume: enter a new quantity" or "Count:
+  enter a new quantity". **Weight, volume and count never convert into
+  each other** without ingredient-specific data (density, packet size)
+  and an accepted conversion method. Count units never convert into each
+  other either. Choosing a unit of another dimension stores nothing. It
+  empties the quantity, moves focus there, and says why: "1 oz can't be
+  converted to litres without more information about this ingredient.
+  Type the quantity in litres and press Enter, or press Escape to keep
+  1 oz." The recipe stores the quantity in the unit entered
+  (RECIPE_SCHEMA typed quantities).
 
 **Measurement units in Preferences.** A *Measurement units* section, stored
 apart from recipes (the Phase 3 preferences item) and independent of
@@ -426,7 +453,8 @@ language (U9, UQ4):
   | Salts and nutrients | g | g |
   | Small additive quantities | mg | mg |
   | Liquid cultures | mL | mL |
-  | Dry yeast | packets or g | packets or g |
+  | Dry yeast, packaged (count supported) | packets | packets |
+  | Dry yeast, bulk | g | g |
   | Temperature | °F | °C |
   | Gravity | SG | SG |
   | Wine sugar concentration | Brix | Brix |
@@ -434,16 +462,31 @@ language (U9, UQ4):
   | Bitterness | IBU | IBU |
   | Pressure | psi | bar |
   | Carbonation | volumes CO₂ | volumes CO₂ |
-  | Acidity | g/L | g/L |
+  | Acidity | g/L, with basis | g/L, with basis |
 
-  Each setting offers only units of the dimensions it allows. Details that
-  still need confirmation:
-  - The prototype starts dry yeast at packets (Core token `package`), with
-    grams offered.
-  - Volumes of CO₂ isn't a Recipe Core unit yet.
-  - Which acid an acidity in g/L is expressed as.
-  - Which ingredient kinds use which category beyond the prototype's list
-    of types.
+  Each setting offers only units of the dimensions it allows, and each can
+  be overridden. Details decided by the owner on 2026-12-14:
+  - **Dry yeast:** packets for packaged yeast where the ingredient
+    supports a count (Core token `package`); grams for bulk yeast. Packets
+    and grams never convert into each other.
+  - **Acidity:** every value names its measurement basis, for example "g/L
+    as tartaric acid". No acid is treated as equivalent to another, across
+    beverages or methods. The basis belongs to the measurement (D-042), not
+    to the preference.
+  - **Display rounding:** sensible precision for the quantity and its
+    measurement type. Converted values are clearly marked approximate (≈)
+    and shown beside the stored value, and stored precision is never
+    reduced. The prototype rounds to three significant figures, and to whole
+    numbers from 1000 up. Per-measurement precision (temperatures, gravity,
+    pH) is set with the statistic table (D-042).
+  - **Carbonation:** volumes of CO₂ is approved as a dedicated Recipe Core
+    unit. It needs documented reference conditions and validated
+    conversions, and is never conflated with pressure or with dissolved CO₂
+    as g/L. It is specified in the statistics-and-targets proposal, and is
+    not implemented yet.
+
+  Still open: which ingredient kinds use which category beyond the
+  prototype's list of types.
 - **Display only.** A preference sets the default unit for new entries and
   the unit values are *shown* in. It never changes a stored quantity, a
   revision or a content hash (U10, invariant 6). A recipe entered in
@@ -614,6 +657,7 @@ script now also covers the T14 iteration:
 - quantity and unit grouped under the addition's name;
 - only the dimensions the ingredient allows;
 - a unit change that keeps the number and says so, and its undo;
+  replaced on the same day by the conversion checks below;
 - the default unit following the preference, with an example in that unit;
 - typing "4 kg" setting the unit select;
 - an error linked to the quantity field;
@@ -631,6 +675,19 @@ found three layout defects, all fixed:
 - the quantity and unit wrapped onto two lines in table rows;
 - unit names were doubled ("IBU (IBU)");
 - the *Type* select overflowed the dialog at 320 px.
+
+**Rechecked again on 2026-12-14** after the owner's clarification (§3.9,
+three operations), with the same tools:
+- on an existing amount, a same-dimension unit converts (1 oz → 0.0625 lb,
+  "Same amount") and undoes in one step;
+- a unit of another dimension stores nothing and asks for a new quantity,
+  with focus on the field;
+- Escape keeps the old amount, and the new quantity undoes;
+- in the add-ingredient dialog, changing the unit keeps the typed number;
+- packaged dry yeast defaults to packets and bulk dry yeast to grams.
+
+Chromium 148 passes 90 of 90 and Firefox 150 passes 81 of 81. axe-core
+4.13.0 found 0 violations on the same nine pages.
 
 **Not checked:** WebKit (Playwright's WebKit needs system packages that
 weren't installed), any real webview (WebKitGTK, WKWebView, WebView2), macOS,
@@ -665,6 +722,10 @@ Windows). Everything else can also be scripted, and partly is.
 | T12 **[P]** | Ask: "Did Carboy calculate this OG? What would make it calculate?" | The tester tells stated from calculated and names the missing input, unprompted |
 | T13 **[P]** | Ask an experienced brewer to change five amounts in the long recipe | Time and errors noted; asked whether Tab-through rows are acceptable (UD5) |
 | T14 **[P]** | Ask a newer brewer to start a recipe | Notes where they hesitate; whether the empty state tells them what to do; whether, adding an ingredient, they understand what the amount is measured in and which units it takes (§3.9) |
+| T15 **[P]** | Ask: "This malt is 1 lb. Show it in kilograms in the recipe." | Chooses kilograms on the amount; the amount becomes 0.45359237 kg and the tester says it's the same weight. Fail if they expected 1 kg, or can't tell conversion from re-entry |
+| T16 **[P]** | Ask: "Change this hop addition from grams to millilitres." | Carboy asks for a new quantity and explains why; nothing is converted or stored until they type one; Escape keeps the old amount |
+| T17 **[P]** | Ask: "Change your units to Metric, then tell me whether the recipe changed." | Tester answers that the recipe didn't change (same amounts, still saved); finds the "In your units" line and reads it as approximate |
+| T18 | By keyboard only: convert an amount, undo it; enter a quantity in another dimension; cancel one with Escape | Each step announced once; one undo reverts a conversion; nothing stored on Escape |
 
 **Settings and display (each platform):**
 

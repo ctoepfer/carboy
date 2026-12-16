@@ -295,3 +295,4 @@ table.editable td:nth-child(4) { min-inline-size: 9rem; }
 table.editable .input-amount { inline-size: 5.5rem; }
 table.editable .input-unit { inline-size: 9.5rem; }
 .dialog .field select { inline-size: 100%; max-inline-size: 100%; }
+.field-note { font-size: var(--text-sm); margin: var(--space-1) 0 0; font-weight: 600; flex-basis: 100%; }

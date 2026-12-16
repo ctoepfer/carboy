@@ -65,13 +65,13 @@
   // Categories give the default unit for new entries; measurements give the
   // unit values are shown in. Neither ever changes stored data.
   const CATEGORY_DIMS = { grain: ["mass"], hops: ["mass"], honey: ["mass", "volume"], liquids: ["volume"], salts: ["mass"],
-    smallAdditives: ["mass"], liquidCulture: ["volume"], dryYeast: ["count", "mass"] };
+    smallAdditives: ["mass"], liquidCulture: ["volume"], dryYeastPackaged: ["count", "mass"], dryYeastBulk: ["mass"] };
   const MEASURES = { temperature: ["F", "C"], gravity: ["SG", "Plato"], wineSugar: ["Brix", "SG"], color: ["SRM", "EBC", "degL"],
     bitterness: ["IBU"], pressure: ["psi", "bar", "kPa"], carbonation: ["volCO2"], acidity: ["g/L"] };
   const PRESETS = {
-    us: { grain: "lb", hops: "oz", honey: "lb", liquids: "US gal", salts: "g", smallAdditives: "mg", liquidCulture: "mL", dryYeast: "package",
+    us: { grain: "lb", hops: "oz", honey: "lb", liquids: "US gal", salts: "g", smallAdditives: "mg", liquidCulture: "mL", dryYeastPackaged: "package", dryYeastBulk: "g",
       temperature: "F", gravity: "SG", wineSugar: "Brix", color: "SRM", bitterness: "IBU", pressure: "psi", carbonation: "volCO2", acidity: "g/L" },
-    metric: { grain: "kg", hops: "g", honey: "kg", liquids: "L", salts: "g", smallAdditives: "mg", liquidCulture: "mL", dryYeast: "package",
+    metric: { grain: "kg", hops: "g", honey: "kg", liquids: "L", salts: "g", smallAdditives: "mg", liquidCulture: "mL", dryYeastPackaged: "package", dryYeastBulk: "g",
       temperature: "C", gravity: "SG", wineSugar: "Brix", color: "EBC", bitterness: "IBU", pressure: "bar", carbonation: "volCO2", acidity: "g/L" },
   };
   const PREF_KEYS = Object.keys(PRESETS.us);
@@ -81,18 +81,32 @@
   // Ingredient types offered when adding: each is a kind (structure) and a category (default unit).
   const ADD_TYPES = [
     { id: "grain", kind: "fermentable", category: "grain" }, { id: "honey", kind: "fermentable", category: "honey" },
-    { id: "hops", kind: "hop", category: "hops" }, { id: "dryYeast", kind: "culture", category: "dryYeast" },
+    { id: "hops", kind: "hop", category: "hops" }, { id: "dryYeastPackaged", kind: "culture", category: "dryYeastPackaged" }, { id: "dryYeastBulk", kind: "culture", category: "dryYeastBulk" },
     { id: "liquidCulture", kind: "culture", category: "liquidCulture" }, { id: "waterSalt", kind: "water_agent", category: "salts" },
     { id: "nutrient", kind: "other", category: "salts" }, { id: "smallAdditive", kind: "other", category: "smallAdditives" },
     { id: "liquid", kind: "other", category: "liquids" },
   ];
-  const KIND_CATEGORY = { fermentable: "grain", hop: "hops", culture: "dryYeast", water_agent: "salts", other: "salts" };
+  const KIND_CATEGORY = { fermentable: "grain", hop: "hops", culture: "dryYeastPackaged", water_agent: "salts", other: "salts" };
   // A value in the preferred unit, for display only: same dimension, exact factor, rounded, marked ≈.
   function shownIn(q, unit) {
     if (!q || !unit || q.u === unit || !FACTOR[q.u] || !FACTOR[unit] || dimensionOf(q.u) !== dimensionOf(unit)) return null;
     const v = (Number(q.v) * FACTOR[q.u]) / FACTOR[unit];
-    const digits = v >= 100 ? 0 : v >= 10 ? 1 : 2;
-    return t("units.approx", { value: v.toFixed(digits), unit: t(`unit.${unit}.short`, { count: v }) });
+    return t("units.approx", { value: displayRound(v), unit: t(`unit.${unit}.short`, { count: v }) });
+  }
+  // Display precision (prototype rule): three significant figures, whole
+  // numbers from 1000 up. Only for values marked ≈; stored values are shown in full.
+  function displayRound(v) {
+    if (v >= 1000) return String(Math.round(v));
+    return String(Number(v.toPrecision(3)));
+  }
+  // An existing amount in another unit of the same dimension: the same
+  // physical amount. Exact factors (Recipe Core's table); the result keeps nine
+  // significant figures, so it is exact whenever the factor allows (1 lb is
+  // 0.45359237 kg). Counts and other dimensions never convert.
+  function convertAmount(q, unit) {
+    if (!FACTOR[q.u] || !FACTOR[unit] || dimensionOf(q.u) !== dimensionOf(unit)) return null;
+    const v = (Number(q.v) * FACTOR[q.u]) / FACTOR[unit];
+    return { v: String(Number(v.toPrecision(9))), u: unit };
   }
 
   // ---------- state ----------
@@ -107,6 +121,7 @@
     simulateFailure: false,
     saveError: null,
     fieldErrors: {},       // data-key -> { message, text }
+    pendingUnit: {},       // quantity data-key -> unit waiting for a new quantity
     newCount: 0,
     lastDiscard: null,
     pendingFocus: null,
@@ -118,6 +133,7 @@
     store.selection = null;
     store.saveError = null;
     store.fieldErrors = {};
+    store.pendingUnit = {};
   }
 
   const clone = (o) => JSON.parse(JSON.stringify(o));
@@ -347,7 +363,7 @@
     const routeKey = `${r.view}:${r.id || ""}`;
     const changedRoute = routeKey !== lastRouteKey;
     if (changedRoute) {
-      store.selection = null; store.saveError = null; store.fieldErrors = {};
+      store.selection = null; store.saveError = null; store.fieldErrors = {}; store.pendingUnit = {};
       if (lastRouteKey !== null) document.getElementById("status").textContent = ""; // old messages don't follow you
     }
     const active = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.key : null;
@@ -550,10 +566,14 @@
 
   // Unit options grouped by what they measure (Weight, Volume, Count); only
   // the dimensions this ingredient may use. `current` is always offered.
-  function unitOptions(dims, current) {
+  // For an existing amount (`from` given), group labels say what choosing a
+  // unit does: convert (same dimension) or ask for a new quantity.
+  function unitOptions(dims, current, from) {
     return dims.map((d) => {
       const units = UNITS[d].slice(); if (current && dimensionOf(current) === d && !units.includes(current)) units.push(current);
-      return `<optgroup label="${tx(`dimension.group.${d}`)}">${units.map((u) =>
+      const group = t(`dimension.group.${d}`);
+      const label = !from ? group : t(d !== "count" && dimensionOf(from) === d ? "unit.group.convert" : "unit.group.reenter", { group });
+      return `<optgroup label="${esc(label)}">${units.map((u) =>
         `<option value="${esc(u)}"${u === current ? " selected" : ""}>${unitLabel(u)}</option>`).join("")}</optgroup>`;
     }).join("");
   }
@@ -562,15 +582,17 @@
   function amountField(id, a, name, stageName, kind, extraClass = "") {
     const pre = extraClass ? "i-" : "";
     const key = `amt-${pre}${a.id}`; const ukey = `unit-${pre}${a.id}`; const gid = `grp-${pre}${a.id}`;
-    const err = store.fieldErrors[key];
+    const err = store.fieldErrors[key]; const pending = store.pendingUnit[key];
+    const describe = [err ? `${key}-err` : "", pending ? `${key}-pending` : "", "amount-hint"].filter(Boolean).join(" ");
     return `<div class="amount ${extraClass}" role="group" aria-labelledby="${gid}">
       <span id="${gid}" class="sr-only">${tx("field.amountOf", { name, stage: stageName })}</span>
-      <span class="amount-inline"><input type="text" inputmode="decimal" class="input-amount${err ? " is-invalid" : ""}" value="${esc(err ? err.text : a.amount.v)}"
+      <span class="amount-inline"><input type="text" inputmode="decimal" class="input-amount${err ? " is-invalid" : ""}" value="${esc(err ? err.text : pending ? "" : a.amount.v)}"
         data-commit="amount" data-addition="${esc(a.id)}" data-key="${key}" data-recipe="${esc(id)}"
-        aria-label="${tx("field.quantity")}" aria-describedby="${err ? `${key}-err ` : ""}amount-hint"
+        aria-label="${tx("field.quantity")}" aria-describedby="${describe}"
         ${err ? 'aria-invalid="true"' : ""} spellcheck="false" autocomplete="off">
       <select class="input-unit" data-commit="unit" data-addition="${esc(a.id)}" data-key="${ukey}" data-recipe="${esc(id)}"
-        aria-label="${tx("field.unit")}">${unitOptions(dimsFor(kind), a.amount.u)}</select></span>
+        aria-label="${tx("field.unit")}">${unitOptions(dimsFor(kind), pending || a.amount.u, a.amount.u)}</select></span>
+      ${pending ? `<p class="field-note" id="${key}-pending"><span aria-hidden="true">→</span> ${tx("amount.pendingUnit", { before: qty(a.amount), unit: t(`unit.${pending}.long`, { count: 2 }) })}</p>` : ""}
       ${err ? `<p class="field-error" id="${key}-err"><span aria-hidden="true">✕</span> ${esc(err.message)}</p>` : ""}
     </div>`;
   }
@@ -837,20 +859,30 @@
     const id = el.dataset.recipe; const kind = el.dataset.commit; const key = el.dataset.key;
     const r = working(id);
     if (kind === "amount") {
-      const a = add(r, el.dataset.addition);
-      if (el.value === a.amount.v) { delete store.fieldErrors[key]; return; }
-      const p = parseAmount(el.value, a.amount.u, dimsFor(ing(r, a.ing).kind));
+      const a = add(r, el.dataset.addition); const pending = store.pendingUnit[key];
+      if (!pending && el.value === a.amount.v) { delete store.fieldErrors[key]; return; }
+      // Typing a quantity (with or without a unit) enters a new amount; it never converts.
+      const p = parseAmount(el.value, pending || a.amount.u, dimsFor(ing(r, a.ing).kind));
       if (p.error) { store.fieldErrors[key] = { message: p.error, text: el.value }; render(); return; }
-      delete store.fieldErrors[key];
+      delete store.fieldErrors[key]; delete store.pendingUnit[key];
       if (p.value.v === a.amount.v && p.value.u === a.amount.u) { render(); return; }
       run(id, { op: "set_addition_amount", addition: a.id, amount: p.value, focus: key },
         t("status.amountChanged", { name: ing(r, a.ing).name, before: qty(a.amount), after: qty(p.value) }));
     } else if (kind === "unit") {
-      // A new unit keeps the number: nothing is converted (§3.9).
-      const a = add(r, el.dataset.addition); const next = { v: a.amount.v, u: el.value };
-      if (next.u === a.amount.u) return;
-      run(id, { op: "set_addition_amount", addition: a.id, amount: next, focus: key },
-        t("status.unitChanged", { name: ing(r, a.ing).name, before: qty(a.amount), after: qty(next) }));
+      // Existing amount: a unit of the same weight or volume dimension converts,
+      // keeping the physical amount. Any other unit asks for a new quantity (§3.9).
+      const a = add(r, el.dataset.addition); const qkey = key.replace(/^unit-/, "amt-");
+      if (el.value === a.amount.u) { delete store.pendingUnit[qkey]; delete store.fieldErrors[qkey]; store.pendingFocus = key; render(); return; }
+      const next = convertAmount(a.amount, el.value);
+      if (next) {
+        delete store.pendingUnit[qkey];
+        run(id, { op: "set_addition_amount", addition: a.id, amount: next, focus: key },
+          t("status.converted", { name: ing(r, a.ing).name, before: qty(a.amount), after: qty(next) }));
+      } else {
+        store.pendingUnit[qkey] = el.value; delete store.fieldErrors[qkey];
+        store.pendingFocus = qkey; render();
+        announce(t("amount.pendingUnit", { before: qty(a.amount), unit: t(`unit.${el.value}.long`, { count: 2 }) }));
+      }
     } else if (kind === "property") {
       const i = ing(r, el.dataset.ingredient); const prop = el.dataset.property; const cur = i.props[prop];
       if (el.value === (cur ? cur.v : "")) { delete store.fieldErrors[key]; return; }
@@ -1249,7 +1281,7 @@
     if (mod && !typing && e.key.toLowerCase() === "z") { e.preventDefault(); undo(id); return; }
     if (e.target.dataset && e.target.dataset.commit && e.target.tagName === "INPUT") {
       if (e.key === "Enter") { e.preventDefault(); commitField(e.target); }
-      else if (e.key === "Escape") { e.target.value = e.target.defaultValue; delete store.fieldErrors[e.target.dataset.key]; render(); announce(t("status.editCancelled")); }
+      else if (e.key === "Escape") { e.target.value = e.target.defaultValue; delete store.fieldErrors[e.target.dataset.key]; delete store.pendingUnit[e.target.dataset.key]; render(); announce(t("status.editCancelled")); }
     }
     // Graph stand-in: arrow keys move between stages (roving tabindex).
     if (e.target.dataset && e.target.dataset.graph && ["ArrowRight", "ArrowLeft", "ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) {
