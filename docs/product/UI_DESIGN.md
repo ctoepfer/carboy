@@ -299,8 +299,10 @@ draft, and editable through §3.7.
   duration below each column in its own unit.
 - **A range bar,** where the recipe gives a range. Whether a step parameter
   can be a range isn't in the schema yet. Needs confirmation.
-- **A line joins the points.** It doesn't mean the temperature changes evenly
-  between them.
+- **Each step is held** at its temperature for its duration: a flat line
+  across its column, or a shaded band for a range (owner, 2026-12-20). A
+  dashed line joins one step to the next, because the recipe doesn't say how
+  fast the temperature changes. A missing temperature has neither.
 - **Process groups** (brew day, fermentation, conditioning, packaging): named
   in a label band over their columns, not by colour alone (U4).
 
@@ -336,7 +338,7 @@ are kept; they are complementary views of the same draft:
   markers at their timing points (RECIPE_SCHEMA §7.2). Schema 0.4 has no
   ramp parameter in the stage-kind table, so drawing or editing a ramp needs
   a sourced table row first. Needs confirmation. Until then a line between
-  points means only "next step", as above.
+  holds means only "next step", as above.
 
 **Changed from Lumina** (read 2026-11-30; Lumina isn't modified)
 
@@ -369,7 +371,10 @@ UD13). What it settles for trying out, none of it decided:
 - The unit select converts an existing temperature or duration, as for
   amounts (§3.9).
 - The axis fits the stated temperatures with some room at both ends, and a
-  missing temperature breaks the line.
+  missing temperature breaks the line. Dragging a point past either end
+  grows the axis while dragging (owner, 2026-12-20). The same distance
+  always means the same change, so the point and the pointer part company
+  past the end. Values beyond the axis can also be typed.
 - Time to scale and ramps aren't there. Additions, and adding or removing
   steps, are in the timeline-first layout (§3.10).
 
@@ -547,7 +552,9 @@ stay below. Under 70em, the details come directly after the timeline.
   a button shows the rest.
 - **The boil** orders its additions by time. Marks on a line show how long
   before the end each goes in, to scale, when the recipe states one boil
-  length. Timings in words are kept as written and come first, except
+  length. A mark can be dragged along the line in whole minutes, with the time
+  shown while dragging (owner, 2026-12-20). The timing field does the same
+  without dragging. Escape cancels, and clicking a mark selects its addition. Timings in words are kept as written and come first, except
   *Flameout*, which is the end.
 - **Adding** starts from the stage: *Ingredient* and *Step* buttons. New
   stages are suggested a place in the usual order.
@@ -563,7 +570,8 @@ amounts keep their unit.
 
 - Columns aren't to scale in time, and their widths are unequal, to give
   ingredients room. A 60-minute boil and a six-week lager don't fit one scale.
-- Ingredients can't be dragged to another time or stage; the fields do it.
+- Ingredients can be dragged to another time only in the boil, and not to
+  another stage; the fields do both.
 - Boil timing is matched from the sample text. The native format has typed
   timing points (RECIPE_SCHEMA §7.2), and the real editor would use those.
 - `set_steps` and `set_stages` in the prototype stand in for adding, moving
@@ -781,6 +789,17 @@ scans. The checks and screenshots found, all fixed: fields running out of the
 details panel, focus going to the wrong button after adding an ingredient in
 Firefox, and gap labels wider than their column. At 1360 px the ingredient
 tables scroll sideways in both layouts; that isn't new.
+
+**Rechecked on 2026-12-20** after the owner's three changes: held steps,
+an axis that grows while dragging, and draggable boil marks. New checks: each
+temperature held across its column through its point; joins only between
+known temperatures; dragging past the top grows the axis and keeps the point
+on it, as one change that undo reverses; dragging a boil mark changes its
+timing, shows the time while dragging, and reorders and selects the
+addition; Escape cancels; a click selects. Chromium 148 passes 181 of 181 and
+Firefox 150 passes 160 of 160; axe-core 4.13.0 found 0 violations in 21 scans.
+Screenshots found one defect, fixed: at the top of a grown axis, a point's
+label touched the stage buttons.
 
 **Not checked:** WebKit (Playwright's WebKit needs system packages that
 weren't installed), any real webview (WebKitGTK, WKWebView, WebView2), macOS,

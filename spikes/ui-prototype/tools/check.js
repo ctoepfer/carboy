@@ -37,6 +37,7 @@ function check(name, cond, extra = '') { if (!cond) failures++; console.log(`${c
     page.click = async (sel, o) => { await realClick(sel, o); await page.waitForTimeout(80); };
     const status = async () => (await page.textContent('#status')).trim();
     const waitStatus = async (re) => { await page.waitForFunction((s) => new RegExp(s).test(document.getElementById('status').textContent), re.source, { timeout: 3000 }).catch(() => {}); return status(); };
+    const convert = (c) => (c * 9) / 5 + 32;
     const focusedKey = () => page.evaluate(() => document.activeElement && (document.activeElement.dataset.key || document.activeElement.tagName));
     const axe = async (label) => {
       await page.addScriptTag({ path: AXE });
@@ -325,8 +326,8 @@ function check(name, cond, extra = '') { if (!cond) failures++; console.log(`${c
     check('timeline: unedited steps read exactly as written, all recipes', unedited.length === 0, unedited.join('; '));
     await page.goto('file://' + ROOT + '#/recipe/apa-ag');
     await page.waitForSelector('.tl');
-    const tl = await page.evaluate(() => ({ points: document.querySelectorAll('.tl-point').length, gaps: document.querySelectorAll('.tl-gap').length, runs: document.querySelectorAll('.tl-line polyline').length, ranges: document.querySelectorAll('.tl-range').length, unit: document.querySelector('.tl-unit').textContent }));
-    check('timeline: 4 stated temperatures, 2 marked gaps, 2 ranges, no made-up values', tl.points === 4 && tl.gaps === 2 && tl.ranges === 2 && tl.runs === 1, JSON.stringify(tl));
+    const tl = await page.evaluate(() => ({ points: document.querySelectorAll('.tl-point').length, gaps: document.querySelectorAll('.tl-gap').length, holds: document.querySelectorAll('.tl-hold').length, joins: document.querySelectorAll('.tl-join').length, ranges: document.querySelectorAll('.tl-band').length, unit: document.querySelector('.tl-unit').textContent }));
+    check('timeline: 4 stated temperatures held, 2 marked gaps, 2 ranges, joins only between known ones', tl.points === 4 && tl.gaps === 2 && tl.ranges === 2 && tl.holds === 4 && tl.joins === 2, JSON.stringify(tl));
     check('timeline: axis in the preferred unit', tl.unit === '°F', tl.unit);
     const pt = page.locator('.tl-point').first(); const ptKey = await pt.getAttribute('data-key'); const stepId = ptKey.slice(3);
     check('timeline: point name has the stored and the preferred value', /Step 1 of 6: Mash\. Temperature: 66\.7 °C, ≈ 152 °F\. Duration: 60 min\./.test(await pt.getAttribute('aria-label')), await pt.getAttribute('aria-label'));
@@ -403,7 +404,7 @@ function check(name, cond, extra = '') { if (!cond) failures++; console.log(`${c
     if (eng === 'chromium') await axe('timeline hidden, step in inspector');
     await page.check('[data-key=timeline-toggle]');
     await page.goto('file://' + ROOT + '#/recipe/schwarz'); await page.waitForSelector('.tl');
-    check('timeline: no stated temperature, no line and no axis values', (await page.$$('.tl-point, .tl-line polyline, .tl-axis span:not(.tl-unit)')).length === 0 && (await page.$$('.tl-gap')).length === 2);
+    check('timeline: no stated temperature, no line and no axis values', (await page.$$('.tl-point, .tl-line *, .tl-axis span:not(.tl-unit)')).length === 0 && (await page.$$('.tl-gap')).length === 2);
     await page.goto('file://' + ROOT + '#/recipe/long'); await page.waitForSelector('.tl');
     if (eng === 'chromium') await axe('timeline long recipe');
     await page.locator('.tl-point').last().click(); await page.waitForTimeout(120);
@@ -450,7 +451,7 @@ function check(name, cond, extra = '') { if (!cond) failures++; console.log(`${c
       check('first: an ordinary recipe fits at 1360 px without sideways scrolling', await page.evaluate(() => { const b = document.querySelector('.tl-scroll'); return b.scrollWidth <= b.clientWidth + 1; }));
       const boil = await chips(1);
       check('first: boil additions in time order with stored and preferred amounts', /Cascade, Hop\. 25\.5 g, ≈ 0\.899 oz\. 60 min/.test(boil[0]) && /15 min/.test(boil[1]) && /5 min/.test(boil[2]), boil.join(' | '));
-      const marks = await page.$$eval('.tl-ruler-line i', (m) => m.map((x) => parseFloat(x.style.insetInlineStart)));
+      const marks = await page.$$eval('.tl-mark', (m) => m.map((x) => parseFloat(x.style.insetInlineStart)));
       check('first: boil marks to scale (60, 15, 5 of 60 min)', marks.length === 3 && marks[0] === 0 && marks[1] === 75 && Math.abs(marks[2] - 91.67) < 0.1, marks.join());
       const ids = await page.evaluate(() => [...document.querySelectorAll('.tl-plot [data-key], .tl-lane [data-key], .inspector [data-key], .editor-main [data-key]')].map((e) => e.dataset.key));
       check('first: no duplicate control keys', new Set(ids).size === ids.length, ids.filter((x, n) => ids.indexOf(x) !== n).join());
@@ -493,8 +494,34 @@ function check(name, cond, extra = '') { if (!cond) failures++; console.log(`${c
       await go('marzen-ag');
       check('first: text fits its box in narrow columns', await page.evaluate(() => [...document.querySelectorAll('.tl-gap, .tl-chip, .tl-stage')].every((x) => x.scrollWidth <= x.clientWidth + 1)));
       await go('apa-ag');
-      const line = await page.evaluate(() => { const p = document.querySelector('.tl-line polyline').getAttribute('points').split(' ')[0].split(','); const plot = document.querySelector('.tl-plot').getBoundingClientRect(); const d = document.querySelectorAll('.tl-dot')[1].getBoundingClientRect(); return Math.abs(plot.left + plot.width * p[0] / 100 - (d.left + d.width / 2)); });
-      check('first: the line meets its points with unequal columns', line < 1.5, String(line));
+      const hold = await page.evaluate(() => [...document.querySelectorAll('.tl-point')].map((pt) => {
+        const i = pt.dataset.tl; const h = document.querySelector(`.tl-hold[data-i="${i}"]`).getBoundingClientRect(); const d = pt.querySelector('.tl-dot').getBoundingClientRect(); const c = pt.closest('.tl-col').getBoundingClientRect();
+        return { off: Math.abs((h.left + h.right) / 2 - (d.left + d.right) / 2) + Math.abs((h.top + h.bottom) / 2 - (d.top + d.bottom) / 2), share: h.width / c.width };
+      }));
+      check('first: each temperature is held across its column, through its point', hold.every((x) => x.off < 2.5 && x.share > 0.8), JSON.stringify(hold));
+      // Dragging past the top of the axis extends it.
+      { const top0 = await page.evaluate(() => Math.max(...[...document.querySelectorAll('.tl-axis span:not(.tl-unit)')].map((x) => Number(x.textContent))));
+        const b = await page.locator(`[data-key="${pk}"] .tl-dot`).boundingBox(); await page.mouse.move(b.x + 8, b.y + 8); await page.mouse.down();
+        await page.mouse.move(b.x + 8, b.y - 60, { steps: 4 }); await page.mouse.move(b.x + 8, b.y - 200, { steps: 8 });
+        const during = await page.evaluate(() => Math.max(...[...document.querySelectorAll('.tl-axis span:not(.tl-unit)')].map((x) => Number(x.textContent))));
+        const ptTop = await page.evaluate((k) => parseFloat(document.querySelector(`[data-key="${k}"]`).style.insetBlockStart), pk);
+        await page.mouse.up(); await page.waitForTimeout(150);
+        const s2 = await status(); const v = Number((s2.match(/to (\d+) °C/) || [])[1]);
+        check('first: dragging past the top extends the axis and keeps the point on it', during > top0 && ptTop >= 0 && ptTop <= 100 && convert(v) > top0, `${top0} -> ${during}; ${s2}`);
+        check('first: and it is one change', /1 unsaved change/.test(await saved())); await undo();
+        check('first: undo returns the axis', (await page.evaluate(() => Math.max(...[...document.querySelectorAll('.tl-axis span:not(.tl-unit)')].map((x) => Number(x.textContent))))) === top0); }
+      // Dragging a boil mark changes when the addition goes in.
+      { const markAt = async (n) => { await page.locator('.tl-ruler').scrollIntoViewIfNeeded(); return page.locator('.tl-mark').nth(n).boundingBox(); }; const w = (await page.locator('.tl-ruler-line').boundingBox()).width;
+        let b = await markAt(1); await page.mouse.move(b.x + 12, b.y + 12); await page.mouse.down(); await page.mouse.move(b.x + 12 - w / 4, b.y + 12, { steps: 6 });
+        const tip = await page.textContent('.tl-mark-tip'); await page.mouse.up(); await page.waitForTimeout(150);
+        const s3 = await status(); const m = Number((s3.match(/to (\d+) min before end/) || [])[1]);
+        check('first: dragging a mark left gives it more time in the boil, shown while dragging', /Cascade: timing changed from 15 min before end/.test(s3) && m >= 28 && m <= 32 && /min left/.test(tip), `${tip}; ${s3}`);
+        check('first: the dragged addition is selected and focused, in its new order', /^chip-/.test(await focusedKey()) && /30 min before end|2\d min before end|3\d min before end/.test((await chips(1))[1]), (await chips(1)).join(' | '));
+        await undo(); check('first: one undo restores it', /Saved as/.test(await saved()));
+        b = await markAt(2); await page.mouse.move(b.x + 12, b.y + 12); await page.mouse.down(); await page.mouse.move(b.x - 60, b.y + 12, { steps: 4 }); await page.keyboard.press('Escape'); await page.mouse.up(); await page.waitForTimeout(150);
+        check('first: Escape cancels a mark drag', /Saved as/.test(await saved()));
+        b = await markAt(0); await page.mouse.click(b.x + 12, b.y + 12); await page.waitForTimeout(150);
+        check('first: clicking a mark selects its addition', /60 min before end/.test(await page.getAttribute('.tl-chip.is-selected', 'aria-label'))); }
 
       // Steps.
       const mash = await page.getAttribute('.tl-stage >> nth=0', 'data-id');

@@ -784,40 +784,60 @@
   // ----- Process temperature timeline (§3.8): another view of the draft. -----
   const isColumnSelected = (c) => !!store.selection && store.selection.type === (c.step ? "step" : "stage") && store.selection.id === c.id;
   const selectedColumn = (r) => columnsOf(r).find(isColumnSelected) || null;
-  function timelineScale(cols) {
+  // `temps` defaults to the columns' own; `floor` is a scale the result must
+  // still cover, so the axis only grows while a point is dragged past its end.
+  function timelineScale(cols, temps = cols.map((c) => c.t.temp), floor = null) {
     const u = unitPrefs.values.temperature;
-    const all = cols.filter((c) => c.t.temp).flatMap((c) => [c.t.temp.lo, c.t.temp.hi].filter((v) => v != null).map((v) => convertScale(v, c.t.temp.u, u)));
+    const all = temps.filter(Boolean).flatMap((x) => [x.lo, x.hi].filter((v) => v != null).map((v) => convertScale(v, x.u, u)));
     if (!all.length) return null;
     // Headroom at both ends, so a point can be dragged past the current values.
     let lo = Math.floor((Math.min(...all) - 5) / 10) * 10; let hi = Math.ceil((Math.max(...all) + 5) / 10) * 10;
     if (hi - lo < 40) { const mid = Math.round((hi + lo) / 20) * 10; lo = mid - 20; hi = mid + 20; }
+    if (floor) { lo = Math.min(lo, floor.lo); hi = Math.max(hi, floor.hi); }
     const step = [10, 20, 25, 50, 100].find((x) => (hi - lo) / x <= 6) || 200;
     const ticks = []; for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) ticks.push(v);
     const y = (v) => ((hi - v) / (hi - lo)) * 100;
     return { u, lo, hi, ticks, y, top: (x) => y(convertScale(x.hi ?? x.lo, x.u, u)), bottom: (x) => y(convertScale(x.lo, x.u, u)) };
   }
-  // Lines between neighbouring known temperatures; a missing one breaks the line.
-  function timelineLines(temps, scale, xs) {
-    const pts = temps.map((x, i) => (x ? `${xs[i].toFixed(3)},${((scale.top(x) + scale.bottom(x)) / 2).toFixed(3)}` : null));
-    const runs = [[]];
-    for (const p of pts) { if (p) runs[runs.length - 1].push(p); else runs.push([]); }
-    return runs.filter((x) => x.length > 1).map((x) => `<polyline points="${x.join(" ")}"/>`).join("");
+  // Each step is held at its temperature for its duration: a flat line across
+  // its column, or a band for a range. A dashed line joins one step to the
+  // next, because how fast the temperature changes between them isn't given.
+  // A missing temperature has neither.
+  function timelineLines(temps, scale, edges) {
+    const f = (v) => v.toFixed(3);
+    const at = temps.map((x, i) => {
+      if (!x) return null;
+      const { l, r } = edges[i]; const pad = Math.min(1.2, (r - l) * 0.08);
+      return { a: l + pad, b: r - pad, y: (scale.top(x) + scale.bottom(x)) / 2, top: scale.top(x), bottom: scale.bottom(x), range: x.hi != null };
+    });
+    let out = "";
+    at.forEach((p, i) => {
+      if (!p) return;
+      if (p.range) out += `<rect class="tl-band" data-i="${i}" x="${f(p.a)}" width="${f(p.b - p.a)}" y="${f(p.top)}" height="${f(Math.max(0.6, p.bottom - p.top))}"/>`;
+      out += `<line class="tl-hold" data-i="${i}" x1="${f(p.a)}" x2="${f(p.b)}" y1="${f(p.y)}" y2="${f(p.y)}"/>`;
+      const q = at[i + 1];
+      if (q) out += `<line class="tl-join" x1="${f(p.b)}" x2="${f(q.a)}" y1="${f(p.y)}" y2="${f(q.y)}"/>`;
+    });
+    return out;
   }
   // Column widths. Equal, except with the timeline first: there a stage needs
   // room for its ingredients, and the boil for its time marks.
   function columnWidths(cols) {
     return cols.map((c) => (!timelineFirst() ? 1 : Math.max(1, (c.stage.kind === "boil" ? 2.2 : c.stage.kind === "packaging" ? 1.25 : 1.6) / Math.max(1, c.stage.steps.length))));
   }
-  function columnCentres(widths) {
+  // Each column's start and end, as a percentage of the plot's width.
+  function columnEdges(widths) {
     const total = widths.reduce((a, b) => a + b, 0); let x = 0;
-    return widths.map((w) => { x += w; return ((x - w / 2) / total) * 100; });
+    return widths.map((w) => { const l = (x / total) * 100; x += w; return { l, r: (x / total) * 100 }; });
   }
+  const gridLines = (scale) => scale.ticks.map((v) => `<line x1="0" x2="100" y1="${scale.y(v)}" y2="${scale.y(v)}"/>`).join("");
+  const axisLabels = (scale, unit) => `${scale ? scale.ticks.map((v) => `<span style="inset-block-start:${scale.y(v)}%">${v}</span>`).join("") : ""}<span class="tl-unit">${esc(unit)}</span>`;
   const pointLabel = (x) => shownTemp(x) || valueText(x);
 
   function timelinePanel(id, r) {
     const cols = columnsOf(r); const n = cols.length; const main = timelineFirst();
     if (!n) return "";
-    const widths = columnWidths(cols); const xs = columnCentres(widths);
+    const widths = columnWidths(cols); const edges = columnEdges(widths);
     const scale = timelineScale(cols); const sel = selectedColumn(r);
     const relStage = store.selection && store.selection.type === "addition" ? (add(r, store.selection.id) || {}).stage
       : store.selection && store.selection.type === "stage" ? store.selection.id : null;
@@ -831,8 +851,7 @@
         tabindex="${(sel ? isSel : i === 0) ? 0 : -1}" aria-pressed="${isSel}" aria-label="${esc(name)}"`;
       return `<div class="tl-col${isSel ? " is-selected" : ""}${!isSel && relStage === c.stage.id ? " is-related" : ""}">${!x
         ? `<button type="button" class="tl-gap" ${attrs}><span aria-hidden="true">?</span> ${tx(main ? "timeline.gapShort" : "timeline.gap")}</button>`
-        : `${x.hi == null ? "" : `<span class="tl-range" data-tl-range="${i}" style="inset-block-start:${scale.top(x)}%;block-size:${scale.bottom(x) - scale.top(x)}%"></span>`}
-          <button type="button" class="tl-point" ${attrs} style="inset-block-start:${(scale.top(x) + scale.bottom(x)) / 2}%"><span class="tl-dot"></span><span class="tl-temp">${esc(pointLabel(x))}</span></button>`}</div>`;
+        : `<button type="button" class="tl-point" ${attrs} style="inset-block-start:${(scale.top(x) + scale.bottom(x)) / 2}%"><span class="tl-dot"></span><span class="tl-temp">${esc(pointLabel(x))}</span></button>`}</div>`;
     }).join("");
     const tableButton = `<button type="button" class="btn btn-small" data-action="tl-table" data-key="tl-table" aria-expanded="${store.timelineTable}">${tx("timeline.asTable")}</button>`;
     return `<div class="tl${main ? " is-main" : ""}" role="group" aria-labelledby="tl-h" style="--tl-n:${widths.reduce((a, b) => a + b, 0).toFixed(3)};--tl-cols:${widths.map((w) => `minmax(0,${w.toFixed(3)}fr)`).join(" ")}">
@@ -844,10 +863,10 @@
         ${main ? `<div class="tl-stages">${r.stages.map((s, i) => { const on = !!store.selection && store.selection.type === "stage" && store.selection.id === s.id;
           return `<button type="button" class="tl-stage${on ? " is-selected" : ""}" style="grid-column:span ${Math.max(1, s.steps.length)}" data-action="tl-select" data-type="stage" data-id="${esc(s.id)}" data-key="tstage-${esc(s.id)}"
             aria-pressed="${on}" aria-label="${esc(t("stage.label", { n: i + 1, total: r.stages.length, name: s.name, count: additionsIn(r, s).length }))}">${user(s.name, r.lang)}</button>`; }).join("")}</div>` : ""}
-        <div class="tl-axis" aria-hidden="true">${scale ? scale.ticks.map((v) => `<span style="inset-block-start:${scale.y(v)}%">${v}</span>`).join("") : ""}<span class="tl-unit">${esc(unit)}</span></div>
+        <div class="tl-axis" aria-hidden="true">${axisLabels(scale, unit)}</div>
         <div class="tl-plot">
           ${scale ? `<svg class="tl-svg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" focusable="false">
-            <g class="tl-grid">${scale.ticks.map((v) => `<line x1="0" x2="100" y1="${scale.y(v)}" y2="${scale.y(v)}"/>`).join("")}</g><g class="tl-line">${timelineLines(cols.map((c) => c.t.temp), scale, xs)}</g></svg>` : ""}
+            <g class="tl-grid">${gridLines(scale)}</g><g class="tl-line">${timelineLines(cols.map((c) => c.t.temp), scale, edges)}</g></svg>` : ""}
           ${body}</div>
         <div class="tl-names" aria-hidden="true">${cols.map((c) => `<div>${main ? "" : `<strong>${user(c.stage.name, r.lang)}</strong>`}${c.step && c.step.name ? `<span>${user(c.step.name, r.lang)}</span>` : ""}
           <span class="tl-dur">${esc(c.t.dur ? valueText(c.t.dur) : t("timeline.durMissing"))}</span></div>`).join("")}</div>
@@ -873,7 +892,7 @@
       const shown = open ? all : all.slice(0, CHIPS);
       const at = boilMarks(s);
       const ruler = at && all.some((a) => at(a) != null) ? `<div class="tl-ruler" aria-hidden="true"><div class="tl-ruler-line">${all.filter((a) => at(a) != null).map((a) =>
-          `<i class="${a.id === picked ? "is-on" : ""}" style="inset-inline-start:${at(a).toFixed(2)}%"></i>`).join("")}</div>
+          `<span class="tl-mark${a.id === picked ? " is-on" : ""}" data-mark="${esc(a.id)}" data-stage="${esc(s.id)}" style="inset-inline-start:${at(a).toFixed(2)}%"><i></i></span>`).join("")}<span class="tl-mark-tip" hidden></span></div>
           <div class="tl-ruler-ends"><span>${tx("timeline.boilStart", { n: Number(boilMinutes(s).toPrecision(4)) })}</span><span>${tx("timeline.boilEnd")}</span></div></div>` : "";
       return `<div class="tl-cell" role="group" aria-label="${esc(t("timeline.laneOf", { name: s.name }))}" style="grid-column:span ${Math.max(1, s.steps.length)}">${ruler}
         ${shown.length ? `<ul>${shown.map((a) => { const i = ing(r, a.ing); const on = a.id === picked; const near = shownIn(a.amount, unitPrefs.values[KIND_CATEGORY[i.kind]]);
@@ -1301,46 +1320,92 @@
       t("timeline.changed", { name: columnName(c), field: t(`timeline.${f}`), before: valueText(c.t[f]), after: valueText(value) }));
   }
 
-  // ---------- dragging a timeline point: optional; the fields do the same (WCAG 2.5.7) ----------
-  // Moves in whole degrees of the stored unit, so dragging never changes the
-  // unit. One command on release; Escape or a cancelled pointer changes nothing.
+  // ---------- dragging: optional; the fields do the same (WCAG 2.5.7) ----------
+  // A temperature moves in whole degrees of the stored unit, so dragging never
+  // changes the unit. Past the top or bottom of the axis, the axis grows. A
+  // boil mark moves in whole minutes. One command on release; Escape or a
+  // cancelled pointer changes nothing.
   let drag = null; let suppressClick = false;
   function onTimelineDown(e) {
-    const el = e.target.closest && e.target.closest(".tl-point");
-    if (!el || e.button !== 0 || !e.isPrimary) return;
+    if (e.button !== 0 || !e.isPrimary || !e.target.closest) return;
+    const mark = e.target.closest(".tl-mark");
+    if (mark) return onMarkDown(e, mark);
+    const el = e.target.closest(".tl-point");
+    if (!el) return;
     const id = route().id; const cols = columnsOf(working(id)); const i = Number(el.dataset.tl);
-    drag = { id, el, i, cols, scale: timelineScale(cols), from: cols[i].t.temp, to: null, y0: e.clientY, moved: false, cancelled: false, height: el.closest(".tl-plot").clientHeight, pointer: e.pointerId };
+    const scale = timelineScale(cols);
+    drag = { kind: "temp", id, el, i, cols, scale, start: scale, from: cols[i].t.temp, to: null, y0: e.clientY, moved: false, cancelled: false, height: el.closest(".tl-plot").clientHeight, pointer: e.pointerId };
     el.setPointerCapture(e.pointerId);
   }
+  // Redraws the axis, grid, lines and every point for a scale and a value.
   function showDrag(x) {
-    const { el, i, cols, scale } = drag; const top = scale.top(x); const bottom = scale.bottom(x);
-    el.style.insetBlockStart = `${(top + bottom) / 2}%`;
+    if (drag.kind === "mark") return showMark(x);
+    const { el, i, cols } = drag;
+    const temps = cols.map((c, n) => (n === i ? x : c.t.temp));
+    const scale = timelineScale(cols, temps, drag.start); drag.scale = scale;
+    const frame = el.closest(".tl-frame");
+    frame.querySelector(".tl-axis").innerHTML = axisLabels(scale, t(`unit.${scale.u}.short`));
+    frame.querySelector(".tl-grid").innerHTML = gridLines(scale);
+    frame.querySelector(".tl-line").innerHTML = timelineLines(temps, scale, columnEdges(columnWidths(cols)));
+    frame.querySelectorAll(".tl-point").forEach((p) => { const v = temps[Number(p.dataset.tl)]; p.style.insetBlockStart = `${(scale.top(v) + scale.bottom(v)) / 2}%`; });
     el.querySelector(".tl-temp").textContent = pointLabel(x);
-    const range = document.querySelector(`[data-tl-range="${i}"]`); if (range) range.style.insetBlockStart = `${top}%`;
-    document.querySelector(".tl-line").innerHTML = timelineLines(cols.map((c, n) => (n === i ? x : c.t.temp)), scale, columnCentres(columnWidths(cols)));
   }
   function onTimelineMove(e) {
     if (!drag || drag.cancelled || e.pointerId !== drag.pointer) return;
+    if (drag.kind === "mark") return onMarkMove(e);
     const dy = e.clientY - drag.y0;
     if (!drag.moved && Math.abs(dy) < 4) return;
     drag.moved = true; drag.el.classList.add("is-dragging");
-    const { scale, from } = drag;
-    const perUnit = from.u === scale.u ? 1 : convertScale(1, from.u, scale.u) - convertScale(0, from.u, scale.u);
-    // Stay inside the visible axis; a value beyond it can be typed.
-    const inAxis = (v) => { const y = scale.y(convertScale(v, from.u, scale.u)); return y >= 0 && y <= 100; };
-    let d = Math.round(-((dy / drag.height) * (scale.hi - scale.lo)) / perUnit);
+    const { start, from } = drag;
+    const perUnit = from.u === start.u ? 1 : convertScale(1, from.u, start.u) - convertScale(0, from.u, start.u);
+    // The same distance always means the same change, at the starting scale.
+    const d = Math.round(-((dy / drag.height) * (start.hi - start.lo)) / perUnit);
     const shift = (n) => {
       const snap = (v) => String(Math.round(Number(v) + n));
       // A range moves as a whole and keeps its width.
       const lo = from.hi == null ? snap(from.lo) : String(Number((Number(from.lo) + n).toPrecision(9)));
       return { lo, hi: from.hi == null ? null : String(Number((Number(from.hi) + n).toPrecision(9))), u: from.u };
     };
-    while (d && !(inAxis(shift(d).lo) && inAxis(shift(d).hi ?? shift(d).lo))) d -= Math.sign(d);
     drag.to = d ? shift(d) : from;
     showDrag(drag.to);
   }
+
+  // A boil mark: when an addition goes in, in minutes before the end.
+  function onMarkDown(e, mark) {
+    const id = route().id; const r = working(id); const a = add(r, mark.dataset.mark); const s = stg(r, mark.dataset.stage);
+    const line = mark.parentElement;
+    drag = { kind: "mark", id, el: mark, line, aid: a.id, total: boilMinutes(s), from: minutesBefore(a.timing), to: null, x0: e.clientX, moved: false, cancelled: false,
+      width: line.clientWidth, rtl: getComputedStyle(line).direction === "rtl", pointer: e.pointerId };
+    mark.setPointerCapture(e.pointerId);
+  }
+  function showMark(m) {
+    const { el, line, total } = drag; const pos = ((total - m) / total) * 100;
+    el.style.insetInlineStart = `${pos.toFixed(2)}%`;
+    const tip = line.querySelector(".tl-mark-tip"); tip.hidden = m === drag.from && !drag.moved;
+    tip.textContent = t("timeline.markTip", { n: m }); tip.style.insetInlineStart = `${pos.toFixed(2)}%`;
+  }
+  function onMarkMove(e) {
+    const dx = (e.clientX - drag.x0) * (drag.rtl ? -1 : 1);
+    if (!drag.moved && Math.abs(dx) < 4) return;
+    drag.moved = true; drag.el.classList.add("is-dragging");
+    // Right is later in the boil, so fewer minutes before its end.
+    drag.to = Math.min(drag.total, Math.max(0, Math.round(drag.from - (dx / drag.width) * drag.total)));
+    showMark(drag.to);
+  }
+  function endMark(commit) {
+    const { id, el, line, aid, from, to, moved, cancelled } = drag;
+    drag = null; el.classList.remove("is-dragging"); line.querySelector(".tl-mark-tip").hidden = true;
+    const r = working(id); const a = add(r, aid);
+    store.selection = { type: "addition", id: aid }; store.pendingFocus = `chip-${aid}`;
+    if (!moved || cancelled || !commit || to === from) { needsRender = true; return; }
+    const timing = t("timing.beforeEnd", { n: to });
+    run(id, { op: "set_addition_timing", addition: aid, timing, focus: `chip-${aid}` },
+      t("status.timingChanged", { name: ing(r, a.ing).name, before: a.timing, after: timing }));
+  }
+
   function endDrag(commit) {
     if (!drag) return;
+    if (drag.kind === "mark") return endMark(commit);
     const { id, el, i, cols, from, to, moved, cancelled } = drag;
     if (moved && (!commit || cancelled)) showDrag(from);
     drag = null; el.classList.remove("is-dragging");
@@ -1766,6 +1831,7 @@
   function onKeydown(e) {
     if (drag && e.key === "Escape") {
       e.preventDefault(); if (drag.moved) showDrag(drag.from);
+      if (drag.kind === "temp") drag.scale = drag.start;
       drag.cancelled = true; announce(t("status.editCancelled")); return;
     }
     const mod = e.ctrlKey || e.metaKey;

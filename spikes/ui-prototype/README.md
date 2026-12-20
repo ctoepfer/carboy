@@ -38,7 +38,8 @@ Marked in the page with a dashed *Simulated* badge or border:
 - **Saving** copies the draft into an in-memory revision. Reloading the page
   loses everything. *Make saving fail* shows the error state.
 - **Temperature timeline** (UI_DESIGN.md §3.8): works on the in-memory draft.
-  Select a point to edit its temperature and duration, or drag it. It shows
+  Select a point to edit its temperature and duration, or drag it; dragging
+  past the end of the axis grows it. Each step is drawn held for its duration. It shows
   only what the recipe states; a missing temperature is a marked gap. The
   sample steps are text, so `data.js` splits out their values; the native
   format stores them typed. Not to scale in time; no ramps.
@@ -91,9 +92,9 @@ and a synthetic long recipe for layout testing, labelled *do not brew*.
 PLAYWRIGHT_MODULE=/path/to/node_modules/playwright node spikes/ui-prototype/tools/check.js chromium,firefox
 ```
 
-Results on 2026-12-16 (Linux, Playwright 1.60, Chromium 148 and Firefox 150),
-after the timeline-first layout (UI_DESIGN.md §3.10): Chromium passes 173 of
-173 checks and Firefox passes 152 of 152; axe runs only in Chromium. axe-core 4.13.0
+Results on 2026-12-20 (Linux, Playwright 1.60, Chromium 148 and Firefox 150),
+after held steps and draggable boil marks (UI_DESIGN.md §3.8, §3.10): Chromium passes 181 of
+181 checks and Firefox passes 160 of 160; axe runs only in Chromium. axe-core 4.13.0
 reports no violations. The Playwright version must match the browsers it
 has installed. See UI_DESIGN.md §6 for what that does and doesn't cover.
 
