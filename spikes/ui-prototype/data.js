@@ -18,6 +18,21 @@
 (function () {
   "use strict";
 
+  // Splits a step as written into its text and its temperature and duration,
+  // so the timeline can show and edit them. The app puts them back in place:
+  // an unedited step reads exactly as it does below. A prototype shortcut; the
+  // native format stores typed values, and whether a step parameter can be a
+  // range isn't decided (UI_DESIGN §3.8).
+  const DUR = { min: "min", hours: "h", days: "day", weeks: "week" };
+  function parseStep(text) {
+    const out = { text, tpl: text };
+    out.tpl = out.tpl.replace(/(\d+(?:\.\d+)?)(?:–(\d+(?:\.\d+)?))? °C/, (_, lo, hi) => { out.temp = { lo, hi: hi ?? null, u: "C" }; return "{T}"; });
+    out.tpl = out.tpl.replace(/(\d+(?:\.\d+)?)(?:–(\d+(?:\.\d+)?))? (min|hours|days|weeks)\b/, (_, lo, hi, u) => { out.dur = { lo, hi: hi ?? null, u: DUR[u] }; return "{D}"; });
+    // A short name for the column: the text without the values and the words that join them.
+    out.name = out.tpl.replace(/,?\s*(?:\b(?:at|to|for)\s*)?\{[TD]\}/gi, "").replace(/^[\s,:]+|[\s,:]+$/g, "");
+    return out;
+  }
+
   function builder(prefix) {
     let n = 0;
     const id = (k) => `${prefix}-${k}${++n}`;
@@ -27,7 +42,7 @@
     return {
       recipe,
       stage(kind, name, steps = [], params = null) {
-        const s = { id: id("s"), kind, name, params, steps: steps.map((text) => ({ id: id("t"), text })) };
+        const s = { id: id("s"), kind, name, params, steps: steps.map((text) => ({ id: id("t"), ...parseStep(text) })) };
         recipe.stages.push(s);
         if (!stageByKind.has(kind)) stageByKind.set(kind, s);
         return s;

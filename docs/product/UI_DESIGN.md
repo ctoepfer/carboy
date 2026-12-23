@@ -283,7 +283,7 @@ reinterpreted as targets. Neither is this feature.
 ### 3.8 Process temperature timeline
 
 Proposed 2026-11-30; approved as a design direction (UD13, owner,
-2026-12-13); not yet in the prototype. It comes from
+2026-12-13); in the prototype since 2026-12-15 (below). It comes from
 Lumina's read-only *Process Temperature Timeline* (`brains/recipes/timeline.py`
 `build_recipe_timeline`; `brains/recipes/web_chat.py`
 `RecipeTimelineChartService.render_svg`). In Carboy it is a view of the
@@ -356,6 +356,22 @@ are kept; they are complementary views of the same draft:
   it step by step (U3; USABILITY §3, "Charts").
 - **Localized.** Strings come from the message catalog (U8), and direction
   in right-to-left languages follows UQ6.
+
+**In the prototype** (2026-12-15; throwaway, and no change to the phases in
+UD13). What it settles for trying out, none of it decided:
+
+- Choosing a point moves focus to its temperature field, directly under the
+  chart. With the timeline hidden, the same fields are in the inspector.
+- A range can be shown and typed ("18-20"). Whether the schema allows a range
+  is still open (above). Dragging moves both ends together.
+- Dragging moves in whole degrees of the *stored* unit, so it never changes
+  the unit. The label shows the preferred unit, marked ≈. Escape cancels.
+- The unit select converts an existing temperature or duration, as for
+  amounts (§3.9).
+- The axis fits the stated temperatures with some room at both ends, and a
+  missing temperature breaks the line.
+- The lane of additions, time to scale, ramps, and adding or removing steps
+  aren't there.
 
 ### 3.9 Entering a quantity, and unit preferences
 
@@ -689,6 +705,22 @@ three operations), with the same tools:
 Chromium 148 passes 90 of 90 and Firefox 150 passes 81 of 81. axe-core
 4.13.0 found 0 violations on the same nine pages.
 
+**Rechecked on 2026-12-15 on Linux** after adding the temperature timeline
+(§3.8), with the same tools. New checks:
+- every unedited step reads exactly as written, in all nine recipes;
+- missing temperatures are gaps, with no line or axis values invented;
+- arrow keys move between points and change nothing; Enter opens the field;
+- values are validated, edited, converted, and undone one step at a time;
+- a mouse drag is one change with one undo, and Escape cancels it;
+- the list, inspector, review and *Revert* follow;
+- the table view, the hidden timeline, and scroll position in a wide chart.
+
+Chromium 148 passes 122 of 122 and Firefox 150 passes 109 of 109. axe-core
+4.13.0 found 0 violations in 13 scans. Reading the screenshots found four
+layout defects, all fixed: a narrow range hidden behind its point, the
+selected column covering the line, misaligned fields, and reordered values in
+a right-to-left layout. Dragging was checked with a mouse only, not by touch.
+
 **Not checked:** WebKit (Playwright's WebKit needs system packages that
 weren't installed), any real webview (WebKitGTK, WKWebView, WebView2), macOS,
 Windows, any screen reader by ear, zoom and OS text size, forced colours, and
@@ -726,6 +758,9 @@ Windows). Everything else can also be scripted, and partly is.
 | T16 **[P]** | Ask: "Change this hop addition from grams to millilitres." | Carboy asks for a new quantity and explains why; nothing is converted or stored until they type one; Escape keeps the old amount |
 | T17 **[P]** | Ask: "Change your units to Metric, then tell me whether the recipe changed." | Tester answers that the recipe didn't change (same amounts, still saved); finds the "In your units" line and reads it as approximate |
 | T18 | By keyboard only: convert an amount, undo it; enter a quantity in another dimension; cancel one with Escape | Each step announced once; one undo reverts a conversion; nothing stored on Escape |
+| T19 **[P]** | Ask: "Raise the fermentation temperature by a few degrees." Don't mention the timeline | Which way they choose (point, drag, or process list); the change is the one they meant; they can undo it |
+| T20 **[P]** | Ask: "What does this chart say about the boil temperature? And about how long fermentation takes?" | Reads the gap as "not given", not as a low or zero value; doesn't read column width or the line as time or a ramp |
+| T21 | By keyboard only: move along the points, open one, change its temperature and duration, undo both; then do the same on a touch screen | Each step announced once; no drag needed; touch scrolls the page and the chart without moving a point by accident |
 
 **Settings and display (each platform):**
 
@@ -786,8 +821,9 @@ autosave and recovery UI design.
 Proposal and prototype only. **No production UI exists**, nothing here is wired
 to Recipe Core, the Recipe Library, or the shell, and no part of Phase 4 is
 started by it. The prototype is throwaway: it informs the real build and is
-not carried over. Editing in place (§3.7) and the temperature timeline (§3.8)
-aren't in the prototype yet, so T1–T14 don't cover them. UD11–UD13 are
+not carried over. Editing a statistic in place (§3.7) isn't in the prototype
+yet. The temperature timeline (§3.8) is, since 2026-12-15; T19–T21 cover it,
+and T1–T14 don't. UD11–UD13 are
 approved directions, not implementations: their usability tests come
 first, and UD12 also needs the D-042/D-043 schema migration. UD12's OG adjustment
 policy was approved on 2026-12-14 (§3.7); nothing is implemented yet.
