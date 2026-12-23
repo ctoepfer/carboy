@@ -89,6 +89,7 @@ is in [`docs/architecture/OVERVIEW.md`](docs/architecture/OVERVIEW.md).
 | [RECIPE_OPTIMIZATION.md](docs/architecture/RECIPE_OPTIMIZATION.md) | Proposed deterministic inverse recipe adjustment and constraint architecture |
 | [TARGET_DRIVEN_RECIPE_DESIGN.md](docs/product/TARGET_DRIVEN_RECIPE_DESIGN.md) | Proposed target editing, style/profile fitting and beverage-specific workflows |
 | [USABILITY.md](docs/architecture/USABILITY.md) | Accessibility, localization, and GUI feature plan |
+| [themes-and-print-publishing.md](docs/themes-and-print-publishing.md) | Proposed theme bundles, print formats, and publishing pipeline |
 | [ADRs](docs/architecture/adr/README.md) | Architecture decision records |
 | [SETUP.md](docs/development/SETUP.md) | Developer setup |
 | [AGENTS.md](AGENTS.md) | Rules for contributors and coding agents |
