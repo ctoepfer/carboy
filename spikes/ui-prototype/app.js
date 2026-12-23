@@ -119,7 +119,10 @@
     selection: null,       // { type: "addition"|"stage"|"ingredient", id }
     query: "",
     filter: "all",
-    graph: true,
+    layout: "timeline",    // "timeline": the timeline is the main view; "tables": ingredient tables first
+    moreChips: {},         // stage id -> all of its ingredients shown on the timeline
+    opener: null,          // data-key of the button that opened the add dialog
+    graph: false,
     timeline: true,
     timelineTable: false,
     simulateFailure: false,
@@ -138,7 +141,9 @@
     store.saveError = null;
     store.fieldErrors = {};
     store.pendingUnit = {};
+    store.moreChips = {};
   }
+  const timelineFirst = () => store.layout === "timeline";
 
   const clone = (o) => JSON.parse(JSON.stringify(o));
   const findRecipe = (id) => store.recipes.find((r) => r.id === id) || null;
@@ -189,9 +194,33 @@
       if (out.includes(mark)) out = out.replace(mark, v ? valueText(v) : t(missing));
       else if (v) out += (out ? t("list.comma") : "") + valueText(v);
     }
-    return out;
+    return out || t("step.blank");
   }
-  const columnName = (c) => (c.step && c.step.name ? `${c.stage.name}: ${c.step.name}` : c.stage.name);
+  const columnName = (c) => {
+    if (!c.step) return c.stage.name;
+    if (c.step.name) return `${c.stage.name}: ${c.step.name}`;
+    return c.stage.steps.length > 1 ? `${c.stage.name}: ${t("step.numbered", { n: c.stage.steps.indexOf(c.step) + 1 })}` : c.stage.name;
+  };
+
+  // Minutes before the end of the boil, when the timing says so; otherwise
+  // null. The words are kept as written and never guessed at.
+  const minutesBefore = (text) => {
+    if (/^flameout$/i.test(text || "")) return 0;
+    const m = (text || "").match(/^(\d+(?:\.\d+)?) min before end$/i);
+    return m ? Number(m[1]) : null;
+  };
+  // The boil's length in minutes: only for one step with one stated duration.
+  const boilMinutes = (s) => {
+    const d = s.steps.length > 1 ? null : (s.steps[0] || s).dur;
+    return s.kind === "boil" && d && d.hi == null ? convertScale(d.lo, d.u, "min") : null;
+  };
+  // A stage's additions in the order they happen, as far as the recipe says.
+  function additionsIn(r, s) {
+    const list = r.additions.filter((a) => a.stage === s.id);
+    if (s.kind !== "boil") return list;
+    const at = (a) => minutesBefore(a.timing) ?? Infinity; // timings in words first, as written
+    return list.map((a, n) => [a, n]).sort((x, y) => (at(y[0]) === at(x[0]) ? x[1] - y[1] : at(y[0]) > at(x[0]) ? 1 : -1)).map((x) => x[0]);
+  }
 
   // ---------- commands (simplified stand-ins for Editor Commands) ----------
   // apply() mutates the draft and returns the inverse command, for undo.
@@ -230,6 +259,22 @@
         if (c.value) x[c.field] = c.value; else delete x[c.field];
         return { op: c.op, target: c.target, field: c.field, value: old, focus: c.focus };
       }
+      case "set_addition_timing": {
+        const a = add(r, c.addition); const old = a.timing; a.timing = c.timing;
+        return { op: c.op, addition: c.addition, timing: old, focus: c.focus };
+      }
+      // Stands for adding, removing, moving and renaming steps. A stage's own
+      // temperature and duration move into its first step, so they go together.
+      case "set_steps": {
+        const x = stg(r, c.stage); const old = { steps: x.steps, temp: x.temp, dur: x.dur };
+        x.steps = clone(c.value.steps);
+        for (const f of ["temp", "dur"]) if (c.value[f]) x[f] = c.value[f]; else delete x[f];
+        return { op: c.op, stage: c.stage, value: clone(old), focus: c.backFocus || c.focus, backFocus: c.focus };
+      }
+      case "set_stages": {
+        const old = r.stages; r.stages = clone(c.stages);
+        return { op: c.op, stages: clone(old), focus: c.backFocus || c.focus };
+      }
       case "set_name": {
         const old = r.name; r.name = c.name;
         return { op: c.op, name: old, focus: c.focus };
@@ -245,12 +290,12 @@
         return { op: "add_custom_ingredient", ingredient, addition, focus: `ing-${addition.id}` };
       }
       case "add_stage": {
-        r.stages.push(c.stage);
+        r.stages.splice(c.index ?? r.stages.length, 0, c.stage);
         return { op: "remove_stage", stage: c.stage.id, focus: "add-stage" };
       }
       case "remove_stage": {
         const i = r.stages.findIndex((s) => s.id === c.stage); const [stage] = r.stages.splice(i, 1);
-        return { op: "add_stage", stage, focus: `stage-${stage.id}` };
+        return { op: "add_stage", stage, index: i, focus: `stage-${stage.id}` };
       }
       default:
         throw new Error(`unknown op ${c.op}`);
@@ -266,13 +311,18 @@
     render();
   }
 
+  // With the timeline first, focus goes back to the timeline rather than to the
+  // same item in the lists below, unless the person was working in the lists.
+  const onTimeline = () => timelineFirst() && !document.activeElement.closest(".editor-main");
+  const timelineKey = (key) => (key || "").replace(/^ing-/, "chip-").replace(/^stage-/, "tstage-").replace(/^add-ingredient$/, "add-stage");
+
   function undo(recipeId) {
     const d = draftOf(recipeId);
     if (!d || !d.undo.length) return announce(t("status.nothingToUndo"));
-    const entry = d.undo.pop();
+    const entry = d.undo.pop(); const near = onTimeline();
     apply(d.content, entry.inverse);
     d.redo.push(entry);
-    store.pendingFocus = entry.inverse.focus;
+    store.pendingFocus = near ? timelineKey(entry.inverse.focus) : entry.inverse.focus;
     announce(t("status.undid", { what: entry.announcement }));
     render();
   }
@@ -280,10 +330,10 @@
   function redo(recipeId) {
     const d = draftOf(recipeId);
     if (!d || !d.redo.length) return announce(t("status.nothingToRedo"));
-    const entry = d.redo.pop();
+    const entry = d.redo.pop(); const near = onTimeline();
     entry.inverse = apply(d.content, entry.command);
     d.undo.push(entry);
-    store.pendingFocus = entry.command.focus;
+    store.pendingFocus = near ? timelineKey(entry.command.focus) : entry.command.focus;
     announce(t("status.redid", { what: entry.announcement }));
     render();
   }
@@ -300,6 +350,8 @@
       if (!b) { out.push({ group: "ingredients", label: name, change: "added", after: `${qty(a.amount)}, ${stageName(r, a.stage)}` }); continue; }
       if (b.amount.v !== a.amount.v || b.amount.u !== a.amount.u)
         out.push({ group: "ingredients", label: name, field: t("field.amount"), context: [stageName(r, a.stage), a.timing].filter(Boolean).join(t("list.comma")), before: qty(b.amount), after: qty(a.amount), revert: { op: "set_addition_amount", addition: a.id, amount: b.amount } });
+      if ((b.timing || null) !== (a.timing || null))
+        out.push({ group: "ingredients", label: name, field: t("col.timing"), before: b.timing || t("value.none"), after: a.timing || t("value.none"), userText: true, revert: { op: "set_addition_timing", addition: a.id, timing: b.timing || null } });
       if (b.stage !== a.stage)
         out.push({ group: "ingredients", label: name, field: t("field.stage"), before: stageName(base, b.stage), after: stageName(r, a.stage), revert: { op: "move_addition", addition: a.id, stage: b.stage } });
     }
@@ -311,19 +363,33 @@
         if ((x && x.v) !== (y && y.v)) out.push({ group: "ingredients", label: i.name, field: t(`prop.${p}`), before: qty(x), after: qty(y), revert: { op: "set_ingredient_property", ingredient: i.id, property: p, value: x ?? null } });
       }
     }
-    r.stages.forEach((s, index) => {
-      const bi = base.stages.findIndex((x) => x.id === s.id);
+    // Positions are compared among stages in both, so adding one doesn't "move" the rest.
+    const inBoth = (list, other) => list.filter((s) => stg(other, s.id));
+    const kept = inBoth(r.stages, base); const keptBase = inBoth(base.stages, r);
+    r.stages.forEach((s) => {
+      const index = kept.indexOf(s); const bi = keptBase.findIndex((x) => x.id === s.id);
       if (bi === -1) out.push({ group: "process", label: s.name, change: "added" });
-      else if (bi !== index) out.push({ group: "process", label: s.name, field: t("field.position"), before: t("position", { n: bi + 1, total: base.stages.length }), after: t("position", { n: index + 1, total: r.stages.length }), revert: { op: "move_stage", stage: s.id, index: bi } });
+      else if (bi !== index) out.push({ group: "process", label: s.name, field: t("field.position"), before: t("position", { n: base.stages.findIndex((x) => x.id === s.id) + 1, total: base.stages.length }), after: t("position", { n: r.stages.indexOf(s) + 1, total: r.stages.length }), revert: { op: "move_stage", stage: s.id, index: base.stages.findIndex((x) => x.id === s.id) } });
     });
     for (const c of columnsOf(r)) {
       const b = columnOf(base, c.id);
-      if (!b) { // an added stage: its values are new too
+      if (!b) { // an added stage or step: its values are new too
+        if (c.step && stg(base, c.stage.id)) out.push({ group: "process", label: columnName(c), change: "added" });
         for (const f of ["temp", "dur"]) if (c.t[f]) out.push({ group: "process", label: columnName(c), field: t(`timeline.${f}`), before: t("timeline.notGiven"), after: valueText(c.t[f]) });
         continue;
       }
       for (const f of ["temp", "dur"]) if (!sameValue(b.t[f], c.t[f]))
         out.push({ group: "process", label: columnName(c), field: t(`timeline.${f}`), before: valueText(b.t[f]), after: valueText(c.t[f]), revert: { op: "set_process_value", target: c.id, field: f, value: b.t[f] || null } });
+    }
+    for (const s of r.stages) {
+      const b = stg(base, s.id); if (!b) continue;
+      const ids = s.steps.map((x) => x.id); const was = b.steps.map((x) => x.id);
+      for (const x of b.steps) {
+        const now = s.steps.find((y) => y.id === x.id);
+        if (!now) out.push({ group: "process", label: columnName({ stage: b, step: x }), change: "removed", before: stepText(x) });
+        else if ((now.name || "") !== (x.name || "")) out.push({ group: "process", label: columnName({ stage: b, step: x }), field: t("step.name"), before: x.name || t("value.none"), after: now.name || t("value.none"), userText: true });
+      }
+      if (ids.filter((x) => was.includes(x)).join() !== was.filter((x) => ids.includes(x)).join()) out.push({ group: "process", label: s.name, field: t("step.order"), before: b.steps.map((x) => x.name || t("step.blank")).join(t("list.comma")), after: s.steps.map((x) => x.name || t("step.blank")).join(t("list.comma")) });
     }
     for (const s of base.stages) if (!stg(r, s.id)) out.push({ group: "process", label: s.name, change: "removed" });
     return out;
@@ -573,20 +639,21 @@
       </div>
       ${saveErrorBanner()}
       ${base.origin === "synthetic" ? `<p class="sim-note"><span class="badge badge-warning">${tx("origin.synthetic")}</span> ${tx("editor.syntheticNote")}</p>` : ""}
-      ${statsSection(r)}
+      ${timelineFirst() ? `<div class="stats-slim">${statsSection(r)}</div>` : statsSection(r)}
       ${adv.length ? `<section class="panel advisories" aria-labelledby="adv-h">
-          <h2 id="adv-h">${problems.length ? tx("advice.title", { count: problems.length }) : tx("advice.titleNone")}</h2>
+          ${timelineFirst() ? `<details data-details="advice"${store.adviceOpen ? " open" : ""}><summary><h2 id="adv-h">` : '<h2 id="adv-h">'}${problems.length ? tx("advice.title", { count: problems.length }) : tx("advice.titleNone")}</h2>${timelineFirst() ? "</summary>" : ""}
           <ul>${adv.map((a, n) => `<li class="${a.info ? "is-info" : "is-warning"}"><span class="icon" aria-hidden="true">${a.info ? "ℹ" : "!"}</span>
             <span>${a.info ? `<span class="sr-only">${tx("advice.noteLabel")}</span>` : `<span class="sr-only">${tx("advice.missingLabel")}</span>`}${tx(a.key, a.params)}</span>
-            ${a.select || a.target ? `<button type="button" class="btn btn-small" data-action="advice" data-index="${n}" data-key="adv-${n}">${tx("advice.show")}</button>` : ""}</li>`).join("")}</ul>
+            ${a.select || a.target ? `<button type="button" class="btn btn-small" data-action="advice" data-index="${n}" data-key="adv-${n}">${tx("advice.show")}</button>` : ""}</li>`).join("")}</ul>${timelineFirst() ? "</details>" : ""}
         </section>` : ""}
-      <div class="editor-grid">
+      <div class="editor-grid${timelineFirst() ? " is-timeline-first" : ""}">
+        ${timelineFirst() ? timelineSection(id, r) + inspector(id, r) : ""}
         <div class="editor-main">
           ${ingredientsSection(id, r)}
           ${processSection(id, r)}
           ${notesSection(r)}
         </div>
-        ${inspector(id, r)}
+        ${timelineFirst() ? "" : inspector(id, r)}
       </div>`;
   }
 
@@ -609,16 +676,16 @@
   }
 
   function statsSection(r) {
-    const stated = r.stated || {};
+    const stated = r.stated || {}; const slim = timelineFirst(); // one strip above the timeline; same facts, shorter
     const cards = STATS.map((key) => {
       const s = statState(r, key);
       let state;
-      if (s.kind === "notEnabled") state = `<span class="state state-unavailable"><span aria-hidden="true">⊘</span> ${tx("stat.notEnabled")}</span>`;
+      if (s.kind === "notEnabled") state = `<span class="state state-unavailable"><span aria-hidden="true">⊘</span> ${tx(slim ? "stat.slim.notEnabled" : "stat.notEnabled")}</span>`;
       else if (s.kind === "noInput") state = `<span class="state state-unavailable"><span aria-hidden="true">–</span> ${tx("stat.noInput")}</span>`;
       else if (s.kind === "missing") state = `<span class="state state-missing"><span aria-hidden="true">!</span> ${tx("stat.missing", { list: s.names.join(t("list.comma")) })}</span>`;
-      else state = `<span class="state state-sim"><span aria-hidden="true">◇</span> ${tx("stat.notConnected")}</span>`;
+      else state = `<span class="state state-sim"><span aria-hidden="true">◇</span> ${tx(slim ? "stat.slim.notConnected" : "stat.notConnected")}</span>`;
       const value = stated[key]
-        ? `<span class="stat-value">${esc(stated[key])}${key === "abv" ? esc(t("unit.percent")) : ""}</span> <span class="badge badge-neutral">${tx("stat.statedBadge")}</span>`
+        ? `<span class="stat-value">${esc(stated[key])}${key === "abv" ? esc(t("unit.percent")) : ""}</span> <span class="badge badge-neutral">${tx(slim ? "stat.slim.stated" : "stat.statedBadge")}</span>`
         : `<span class="stat-value stat-empty" aria-hidden="true">–</span><span class="sr-only">${tx("stat.noValue")}</span>`;
       return `<li class="stat">
         <h3 class="stat-label">${tx(`stat.${key}`)}</h3>
@@ -717,30 +784,60 @@
   // ----- Process temperature timeline (§3.8): another view of the draft. -----
   const isColumnSelected = (c) => !!store.selection && store.selection.type === (c.step ? "step" : "stage") && store.selection.id === c.id;
   const selectedColumn = (r) => columnsOf(r).find(isColumnSelected) || null;
-  function timelineScale(cols) {
+  // `temps` defaults to the columns' own; `floor` is a scale the result must
+  // still cover, so the axis only grows while a point is dragged past its end.
+  function timelineScale(cols, temps = cols.map((c) => c.t.temp), floor = null) {
     const u = unitPrefs.values.temperature;
-    const all = cols.filter((c) => c.t.temp).flatMap((c) => [c.t.temp.lo, c.t.temp.hi].filter((v) => v != null).map((v) => convertScale(v, c.t.temp.u, u)));
+    const all = temps.filter(Boolean).flatMap((x) => [x.lo, x.hi].filter((v) => v != null).map((v) => convertScale(v, x.u, u)));
     if (!all.length) return null;
     // Headroom at both ends, so a point can be dragged past the current values.
     let lo = Math.floor((Math.min(...all) - 5) / 10) * 10; let hi = Math.ceil((Math.max(...all) + 5) / 10) * 10;
     if (hi - lo < 40) { const mid = Math.round((hi + lo) / 20) * 10; lo = mid - 20; hi = mid + 20; }
+    if (floor) { lo = Math.min(lo, floor.lo); hi = Math.max(hi, floor.hi); }
     const step = [10, 20, 25, 50, 100].find((x) => (hi - lo) / x <= 6) || 200;
     const ticks = []; for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) ticks.push(v);
     const y = (v) => ((hi - v) / (hi - lo)) * 100;
     return { u, lo, hi, ticks, y, top: (x) => y(convertScale(x.hi ?? x.lo, x.u, u)), bottom: (x) => y(convertScale(x.lo, x.u, u)) };
   }
-  // Lines between neighbouring known temperatures; a missing one breaks the line.
-  function timelineLines(temps, scale) {
-    const pts = temps.map((x, i) => (x ? `${(((i + 0.5) / temps.length) * 100).toFixed(3)},${((scale.top(x) + scale.bottom(x)) / 2).toFixed(3)}` : null));
-    const runs = [[]];
-    for (const p of pts) { if (p) runs[runs.length - 1].push(p); else runs.push([]); }
-    return runs.filter((x) => x.length > 1).map((x) => `<polyline points="${x.join(" ")}"/>`).join("");
+  // Each step is held at its temperature for its duration: a flat line across
+  // its column, or a band for a range. A dashed line joins one step to the
+  // next, because how fast the temperature changes between them isn't given.
+  // A missing temperature has neither.
+  function timelineLines(temps, scale, edges) {
+    const f = (v) => v.toFixed(3);
+    const at = temps.map((x, i) => {
+      if (!x) return null;
+      const { l, r } = edges[i]; const pad = Math.min(1.2, (r - l) * 0.08);
+      return { a: l + pad, b: r - pad, y: (scale.top(x) + scale.bottom(x)) / 2, top: scale.top(x), bottom: scale.bottom(x), range: x.hi != null };
+    });
+    let out = "";
+    at.forEach((p, i) => {
+      if (!p) return;
+      if (p.range) out += `<rect class="tl-band" data-i="${i}" x="${f(p.a)}" width="${f(p.b - p.a)}" y="${f(p.top)}" height="${f(Math.max(0.6, p.bottom - p.top))}"/>`;
+      out += `<line class="tl-hold" data-i="${i}" x1="${f(p.a)}" x2="${f(p.b)}" y1="${f(p.y)}" y2="${f(p.y)}"/>`;
+      const q = at[i + 1];
+      if (q) out += `<line class="tl-join" x1="${f(p.b)}" x2="${f(q.a)}" y1="${f(p.y)}" y2="${f(q.y)}"/>`;
+    });
+    return out;
   }
+  // Column widths. Equal, except with the timeline first: there a stage needs
+  // room for its ingredients, and the boil for its time marks.
+  function columnWidths(cols) {
+    return cols.map((c) => (!timelineFirst() ? 1 : Math.max(1, (c.stage.kind === "boil" ? 2.2 : c.stage.kind === "packaging" ? 1.25 : 1.6) / Math.max(1, c.stage.steps.length))));
+  }
+  // Each column's start and end, as a percentage of the plot's width.
+  function columnEdges(widths) {
+    const total = widths.reduce((a, b) => a + b, 0); let x = 0;
+    return widths.map((w) => { const l = (x / total) * 100; x += w; return { l, r: (x / total) * 100 }; });
+  }
+  const gridLines = (scale) => scale.ticks.map((v) => `<line x1="0" x2="100" y1="${scale.y(v)}" y2="${scale.y(v)}"/>`).join("");
+  const axisLabels = (scale, unit) => `${scale ? scale.ticks.map((v) => `<span style="inset-block-start:${scale.y(v)}%">${v}</span>`).join("") : ""}<span class="tl-unit">${esc(unit)}</span>`;
   const pointLabel = (x) => shownTemp(x) || valueText(x);
 
   function timelinePanel(id, r) {
-    const cols = columnsOf(r); const n = cols.length;
+    const cols = columnsOf(r); const n = cols.length; const main = timelineFirst();
     if (!n) return "";
+    const widths = columnWidths(cols); const edges = columnEdges(widths);
     const scale = timelineScale(cols); const sel = selectedColumn(r);
     const relStage = store.selection && store.selection.type === "addition" ? (add(r, store.selection.id) || {}).stage
       : store.selection && store.selection.type === "stage" ? store.selection.id : null;
@@ -753,26 +850,30 @@
       const attrs = `data-action="tl-point" data-type="${c.step ? "step" : "stage"}" data-id="${esc(c.id)}" data-tl="${i}" data-key="tp-${esc(c.id)}"
         tabindex="${(sel ? isSel : i === 0) ? 0 : -1}" aria-pressed="${isSel}" aria-label="${esc(name)}"`;
       return `<div class="tl-col${isSel ? " is-selected" : ""}${!isSel && relStage === c.stage.id ? " is-related" : ""}">${!x
-        ? `<button type="button" class="tl-gap" ${attrs}><span aria-hidden="true">?</span> ${tx("timeline.gap")}</button>`
-        : `${x.hi == null ? "" : `<span class="tl-range" data-tl-range="${i}" style="inset-block-start:${scale.top(x)}%;block-size:${scale.bottom(x) - scale.top(x)}%"></span>`}
-          <button type="button" class="tl-point" ${attrs} style="inset-block-start:${(scale.top(x) + scale.bottom(x)) / 2}%"><span class="tl-dot"></span><span class="tl-temp">${esc(pointLabel(x))}</span></button>`}</div>`;
+        ? `<button type="button" class="tl-gap" ${attrs}><span aria-hidden="true">?</span> ${tx(main ? "timeline.gapShort" : "timeline.gap")}</button>`
+        : `<button type="button" class="tl-point" ${attrs} style="inset-block-start:${(scale.top(x) + scale.bottom(x)) / 2}%"><span class="tl-dot"></span><span class="tl-temp">${esc(pointLabel(x))}</span></button>`}</div>`;
     }).join("");
-    return `<div class="tl" role="group" aria-labelledby="tl-h" style="--tl-n:${n}">
-      <div class="section-head"><h3 id="tl-h" class="group-h">${tx("timeline.title")}</h3>
-        <button type="button" class="btn btn-small" data-action="tl-table" data-key="tl-table" aria-expanded="${store.timelineTable}">${tx("timeline.asTable")}</button></div>
-      <p class="hint" id="tl-hint">${tx("timeline.hint")}</p>
+    const tableButton = `<button type="button" class="btn btn-small" data-action="tl-table" data-key="tl-table" aria-expanded="${store.timelineTable}">${tx("timeline.asTable")}</button>`;
+    return `<div class="tl${main ? " is-main" : ""}" role="group" aria-labelledby="tl-h" style="--tl-n:${widths.reduce((a, b) => a + b, 0).toFixed(3)};--tl-cols:${widths.map((w) => `minmax(0,${w.toFixed(3)}fr)`).join(" ")}">
+      ${main ? "" : `<div class="section-head"><h3 id="tl-h" class="group-h">${tx("timeline.title")}</h3>
+        ${tableButton}</div>`}
+      <p class="hint" id="tl-hint">${tx(main ? "timeline.hintMain" : "timeline.hint")}</p>
       <div class="table-wrap tl-scroll"><div class="tl-frame">
         <div class="tl-bands">${runs.map((g) => `<span style="grid-column:span ${g.n}">${tx(`timeline.group.${g.g}`)}</span>`).join("")}</div>
-        <div class="tl-axis" aria-hidden="true">${scale ? scale.ticks.map((v) => `<span style="inset-block-start:${scale.y(v)}%">${v}</span>`).join("") : ""}<span class="tl-unit">${esc(unit)}</span></div>
+        ${main ? `<div class="tl-stages">${r.stages.map((s, i) => { const on = !!store.selection && store.selection.type === "stage" && store.selection.id === s.id;
+          return `<button type="button" class="tl-stage${on ? " is-selected" : ""}" style="grid-column:span ${Math.max(1, s.steps.length)}" data-action="tl-select" data-type="stage" data-id="${esc(s.id)}" data-key="tstage-${esc(s.id)}"
+            aria-pressed="${on}" aria-label="${esc(t("stage.label", { n: i + 1, total: r.stages.length, name: s.name, count: additionsIn(r, s).length }))}">${user(s.name, r.lang)}</button>`; }).join("")}</div>` : ""}
+        <div class="tl-axis" aria-hidden="true">${axisLabels(scale, unit)}</div>
         <div class="tl-plot">
           ${scale ? `<svg class="tl-svg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" focusable="false">
-            <g class="tl-grid">${scale.ticks.map((v) => `<line x1="0" x2="100" y1="${scale.y(v)}" y2="${scale.y(v)}"/>`).join("")}</g><g class="tl-line">${timelineLines(cols.map((c) => c.t.temp), scale)}</g></svg>` : ""}
+            <g class="tl-grid">${gridLines(scale)}</g><g class="tl-line">${timelineLines(cols.map((c) => c.t.temp), scale, edges)}</g></svg>` : ""}
           ${body}</div>
-        <div class="tl-names" aria-hidden="true">${cols.map((c) => `<div><strong>${user(c.stage.name, r.lang)}</strong>${c.step && c.step.name ? `<span>${user(c.step.name, r.lang)}</span>` : ""}
+        <div class="tl-names" aria-hidden="true">${cols.map((c) => `<div>${main ? "" : `<strong>${user(c.stage.name, r.lang)}</strong>`}${c.step && c.step.name ? `<span>${user(c.step.name, r.lang)}</span>` : ""}
           <span class="tl-dur">${esc(c.t.dur ? valueText(c.t.dur) : t("timeline.durMissing"))}</span></div>`).join("")}</div>
+        ${main ? timelineLane(r) : ""}
       </div></div>
-      <p class="hint">${tx("timeline.caption")}</p>
-      ${sel ? processEditor(id, r, sel) : `<p class="hint">${tx("timeline.selectHint")}</p>`}
+      <p class="hint">${tx(main ? "timeline.captionMain" : "timeline.caption")}</p>
+      ${main ? `<p>${tableButton}</p>` : sel ? processEditor(id, r, sel) : `<p class="hint">${tx("timeline.selectHint")}</p>`}
       ${store.timelineTable ? `<div class="table-wrap"><table class="data"><caption>${tx("timeline.tableCaption")}</caption>
         <thead><tr><th scope="col">${tx("timeline.col.step")}</th><th scope="col">${tx("timeline.temp")}</th><th scope="col">${tx("timeline.dur")}</th><th scope="col">${tx("timeline.col.group")}</th></tr></thead>
         <tbody>${cols.map((c) => `<tr><th scope="row">${user(columnName(c), r.lang)}</th><td>${esc(valueText(c.t.temp))}${shownTemp(c.t.temp) ? ` <span class="muted">(${esc(shownTemp(c.t.temp))})</span>` : ""}</td>
@@ -780,10 +881,49 @@
     </div>`;
   }
 
+  // The ingredient lane: each stage's additions as buttons, under its columns.
+  const CHIPS = 5;
+  const boilMarks = (s) => { const total = boilMinutes(s); return total ? (a) => { const m = minutesBefore(a.timing); return m == null || m > total ? null : ((total - m) / total) * 100; } : null; };
+  function timelineLane(r) {
+    const picked = store.selection && store.selection.type === "addition" ? store.selection.id : null;
+    const firstChip = r.stages.map((s) => additionsIn(r, s)[0]).find(Boolean);
+    return `<div class="tl-lane">${r.stages.map((s) => {
+      const all = additionsIn(r, s); const open = store.moreChips[s.id] || all.length <= CHIPS + 1 || all.slice(CHIPS).some((a) => a.id === picked);
+      const shown = open ? all : all.slice(0, CHIPS);
+      const at = boilMarks(s);
+      const ruler = at && all.some((a) => at(a) != null) ? `<div class="tl-ruler" aria-hidden="true"><div class="tl-ruler-line">${all.filter((a) => at(a) != null).map((a) =>
+          `<span class="tl-mark${a.id === picked ? " is-on" : ""}" data-mark="${esc(a.id)}" data-stage="${esc(s.id)}" style="inset-inline-start:${at(a).toFixed(2)}%"><i></i></span>`).join("")}<span class="tl-mark-tip" hidden></span></div>
+          <div class="tl-ruler-ends"><span>${tx("timeline.boilStart", { n: Number(boilMinutes(s).toPrecision(4)) })}</span><span>${tx("timeline.boilEnd")}</span></div></div>` : "";
+      return `<div class="tl-cell" role="group" aria-label="${esc(t("timeline.laneOf", { name: s.name }))}" style="grid-column:span ${Math.max(1, s.steps.length)}">${ruler}
+        ${shown.length ? `<ul>${shown.map((a) => { const i = ing(r, a.ing); const on = a.id === picked; const near = shownIn(a.amount, unitPrefs.values[KIND_CATEGORY[i.kind]]);
+          return `<li><button type="button" class="tl-chip${on ? " is-selected" : ""}" data-action="tl-select" data-type="addition" data-id="${esc(a.id)}" data-chip="1" data-key="chip-${esc(a.id)}"
+            tabindex="${(picked ? on : firstChip && firstChip.id === a.id) ? 0 : -1}" aria-pressed="${on}"
+            aria-label="${esc(t("timeline.chip", { name: i.name, kind: t(`kind.${i.kind}`, { count: 1 }), amount: [qty(a.amount), near].filter(Boolean).join(t("list.comma")), timing: a.timing || t("timeline.noTiming") }))}">
+            <span class="tl-chip-name">${user(i.name, r.lang)}</span><span class="tl-chip-sub"><bdi>${esc(near || qty(a.amount))}</bdi>${a.timing ? ` · ${user(a.timing, r.lang)}` : ""}</span></button></li>`; }).join("")}</ul>` : `<p class="tl-none">${tx("timeline.noIngredients")}</p>`}
+        ${all.length > CHIPS + 1 && !all.slice(CHIPS).some((a) => a.id === picked) ? `<button type="button" class="btn btn-small btn-quiet" data-action="tl-more" data-id="${esc(s.id)}" data-key="more-${esc(s.id)}" aria-expanded="${open}">${open ? tx("timeline.fewer") : tx("timeline.more", { count: all.length - CHIPS })}</button>` : ""}
+        <div class="tl-add">
+          <button type="button" class="btn btn-small" data-action="add-ingredient" data-stage="${esc(s.id)}" data-key="tadd-${esc(s.id)}" aria-label="${esc(t("timeline.addIngredientTo", { name: s.name }))}"><span aria-hidden="true">+</span> ${tx("timeline.addIngredient")}</button>
+          <button type="button" class="btn btn-small" data-action="add-step" data-stage="${esc(s.id)}" data-key="tstep-${esc(s.id)}" aria-label="${esc(t("timeline.addStepTo", { name: s.name }))}"><span aria-hidden="true">+</span> ${tx("timeline.addStep")}</button></div></div>`;
+    }).join("")}</div>`;
+  }
+
+  // The timeline as the main view, or its empty state with a way to start.
+  function timelineSection(id, r) {
+    return `<section class="panel tl-main" aria-labelledby="tl-h">
+      <div class="section-head"><h2 id="tl-h">${tx("timeline.mainTitle")}</h2>
+        <button type="button" class="btn" data-action="add-stage" data-key="add-stage">${tx("process.addStage")}</button></div>
+      ${r.stages.length ? timelinePanel(id, r) : `<div class="empty"><p>${tx("timeline.empty")}</p>
+        <div class="button-row tl-outlines">${Object.keys(OUTLINES).map((k) => `<button type="button" class="btn" data-action="outline" data-outline="${k}" data-key="outline-${k}">${tx(`outline.${k}`)}</button>`).join("")}</div>
+        <p class="hint">${tx("timeline.emptyNote")}</p></div>`}
+    </section>`;
+  }
+  // Stage kinds only: no temperature, duration or ingredient is filled in.
+  const OUTLINES = { allGrain: ["mash", "boil", "fermentation", "packaging"], extract: ["boil", "fermentation", "packaging"] };
+
   // Temperature and duration of one column. Shown under the timeline, or in
   // the inspector when the timeline is hidden, so there is one set of fields.
   const defaultProcessUnit = (c, f) => (f === "temp" ? unitPrefs.values.temperature : stageGroup(c.stage) === "fermentation" || stageGroup(c.stage) === "conditioning" ? "day" : "min");
-  function processEditor(id, r, c, h = "h4") {
+  function processEditor(id, r, c, h = "h4", title = null) {
     const field = (f) => {
       const key = `${f}-${c.id}`; const v = c.t[f]; const err = store.fieldErrors[key];
       const u = v ? v.u : store.pendingUnit[key] || defaultProcessUnit(c, f);
@@ -796,7 +936,7 @@
         ${err ? `<p class="field-error" id="${key}-err"><span aria-hidden="true">✕</span> ${esc(err.message)}</p>` : ""}
         <p class="hint" id="${key}-hint">${f === "temp" && shownTemp(v) ? `${tx("units.inYours", { value: shownTemp(v) })}. ` : ""}${tx(`timeline.${f}Hint`)}</p></div>`;
     };
-    return `<div class="tl-editor" role="group" aria-labelledby="tl-e-h"><${h} id="tl-e-h">${user(columnName(c), r.lang)}</${h}>
+    return `<div class="tl-editor" role="group" aria-labelledby="tl-e-h"><${h} id="tl-e-h">${title ? esc(title) : user(columnName(c), r.lang)}</${h}>
       <div class="tl-fields">${field("temp")}${field("dur")}</div><p class="hint">${tx("timeline.noEffect")}</p></div>`;
   }
   const stepList = (r, s) => `<ol class="steps">${s.steps.map((x) => {
@@ -844,11 +984,11 @@
       </li>`;
     }).join("");
     return `<section class="panel" aria-labelledby="proc-h">
-      <div class="section-head"><h2 id="proc-h">${tx("process.title")}</h2>
-        <label class="switch"><input type="checkbox" data-input="timeline" data-key="timeline-toggle" ${store.timeline ? "checked" : ""}> ${tx("process.showTimeline")}</label>
+      <div class="section-head"><h2 id="proc-h">${tx(timelineFirst() ? "process.listTitle" : "process.title")}</h2>
+        ${timelineFirst() ? "" : `<label class="switch"><input type="checkbox" data-input="timeline" data-key="timeline-toggle" ${store.timeline ? "checked" : ""}> ${tx("process.showTimeline")}</label>`}
         <label class="switch"><input type="checkbox" data-input="graph" data-key="graph-toggle" ${store.graph ? "checked" : ""}> ${tx("process.showGraph")}</label>
-        <button type="button" class="btn" data-action="add-stage" data-key="add-stage">${tx("process.addStage")}</button></div>
-      ${store.timeline ? timelinePanel(id, r) : ""}
+        ${timelineFirst() ? "" : `<button type="button" class="btn" data-action="add-stage" data-key="add-stage">${tx("process.addStage")}</button>`}</div>
+      ${store.timeline && !timelineFirst() ? timelinePanel(id, r) : ""}
       ${graph}
       ${total ? `<ol class="stage-list" aria-label="${tx("process.listLabel")}">${list}</ol>` : `<div class="empty"><p>${tx("process.empty")}</p></div>`}
     </section>`;
@@ -858,6 +998,30 @@
     if (!r.notes.length) return "";
     return `<section class="panel" aria-labelledby="notes-h"><h2 id="notes-h">${tx("notes.title")}</h2>
       ${r.notes.map((n) => `<p class="note">${user(n.text, r.lang)}</p>`).join("")}</section>`;
+  }
+
+  // Where an ingredient goes and when: editable beside the timeline.
+  function additionPlace(id, r, a, i, s) {
+    const key = `time-${a.id}`; const err = store.fieldErrors[key]; const boil = s.kind === "boil";
+    const m = boil ? minutesBefore(a.timing) : null;
+    return `<div class="field"><label for="stg-i">${tx("field.stage")}</label>
+        <select id="stg-i" data-commit="stage" data-addition="${esc(a.id)}" data-recipe="${esc(id)}" data-key="stg-i-${esc(a.id)}">${r.stages.map((x) => `<option value="${esc(x.id)}"${x.id === a.stage ? " selected" : ""}>${esc(x.name)}</option>`).join("")}</select></div>
+      <div class="field"><label for="${key}">${tx(boil ? "timing.boilLabel" : "col.timing")}</label>
+        <input id="${key}" type="text" value="${esc(err ? err.text : m != null ? m : a.timing || "")}" lang="${esc(r.lang)}" dir="auto" data-commit="timing" data-addition="${esc(a.id)}" data-recipe="${esc(id)}" data-key="${key}"
+          aria-describedby="${err ? `${key}-err ` : ""}${key}-hint" ${err ? 'aria-invalid="true" class="is-invalid"' : ""} autocomplete="off">
+        ${err ? `<p class="field-error" id="${key}-err"><span aria-hidden="true">✕</span> ${esc(err.message)}</p>` : ""}
+        <p class="hint" id="${key}-hint">${tx(boil ? "timing.boilHint" : "timing.hint")}</p></div>`;
+  }
+  function stepFields(id, r, c) {
+    const s = c.stage; const n = s.steps.indexOf(c.step); const key = `stepname-${c.id}`;
+    return `<div class="field"><label for="${key}">${tx("step.name")} <span class="muted">${tx("field.optional")}</span></label>
+        <input id="${key}" type="text" value="${esc(c.step.name || "")}" lang="${esc(r.lang)}" dir="auto" data-commit="step-name" data-target="${esc(c.id)}" data-recipe="${esc(id)}" data-key="${key}" autocomplete="off"></div>
+      ${processEditor(id, r, c, "h3", t("inspector.processValues"))}
+      <div class="button-row">
+        <button type="button" class="btn btn-small" data-action="move-step" data-id="${esc(c.id)}" data-dir="-1" data-key="step-up" ${n === 0 ? 'aria-disabled="true"' : ""}>${tx("stage.moveEarlier")}</button>
+        <button type="button" class="btn btn-small" data-action="move-step" data-id="${esc(c.id)}" data-dir="1" data-key="step-down" ${n === s.steps.length - 1 ? 'aria-disabled="true"' : ""}>${tx("stage.moveLater")}</button>
+        <button type="button" class="btn btn-small" data-action="add-step" data-stage="${esc(s.id)}" data-after="${esc(c.id)}" data-key="step-after">${tx("step.addAfter")}</button>
+        <button type="button" class="btn btn-small" data-action="remove-step" data-id="${esc(c.id)}" data-key="step-rm">${tx("step.remove")}</button></div>`;
   }
 
   function inspector(id, r) {
@@ -883,15 +1047,16 @@
         <h3>${tx("inspector.thisAddition")}</h3>
         <div class="field"><span class="label">${tx("field.amount")}</span>${amountField(id, a, i.name, s.name, i.kind, "in-inspector")}
           ${shownIn(a.amount, unitPrefs.values[KIND_CATEGORY[i.kind]]) ? `<p class="hint">${tx("units.shownIn", { value: shownIn(a.amount, unitPrefs.values[KIND_CATEGORY[i.kind]]), stored: qty(a.amount) })}</p>` : ""}</div>
-        <dl class="facts"><dt>${tx("field.stage")}</dt><dd>${user(s.name, r.lang)}</dd><dt>${tx("col.timing")}</dt><dd>${a.timing ? user(a.timing, r.lang) : tx("value.none")}</dd></dl>
+        ${timelineFirst() ? additionPlace(id, r, a, i, s) : `<dl class="facts"><dt>${tx("field.stage")}</dt><dd>${user(s.name, r.lang)}</dd><dt>${tx("col.timing")}</dt><dd>${a.timing ? user(a.timing, r.lang) : tx("value.none")}</dd></dl>`}
         ${props ? `<h3>${tx("inspector.properties")}</h3>${props}` : ""}
-        <p class="hint">${tx("inspector.unknownNote")}</p>`;
+        <p class="hint">${tx("inspector.unknownNote")}</p>
+        ${timelineFirst() ? `<div class="button-row"><button type="button" class="btn btn-small" data-action="remove" data-addition="${esc(a.id)}" data-key="insp-rm">${tx("inspector.removeIngredient")}</button></div>` : ""}`;
     } else if (sel && sel.type === "step" && columnOf(r, sel.id)) {
       const c = columnOf(r, sel.id); const s = c.stage;
       body = `<h2 id="insp-h">${user(columnName(c), r.lang)}</h2>
         <p class="muted">${tx("inspector.stepOf", { n: s.steps.indexOf(c.step) + 1, total: s.steps.length })}</p>
-        <p>${user(stepText(c.step), r.lang)}</p>
-        ${store.timeline ? `<dl class="facts"><dt>${tx("timeline.temp")}</dt><dd>${esc(valueText(c.t.temp))}</dd><dt>${tx("timeline.dur")}</dt><dd>${esc(valueText(c.t.dur))}</dd></dl>
+        ${timelineFirst() ? stepFields(id, r, c) : `<p>${user(stepText(c.step), r.lang)}</p>`}
+        ${timelineFirst() ? "" : store.timeline ? `<dl class="facts"><dt>${tx("timeline.temp")}</dt><dd>${esc(valueText(c.t.temp))}</dd><dt>${tx("timeline.dur")}</dt><dd>${esc(valueText(c.t.dur))}</dd></dl>
           <p><button type="button" class="btn btn-small" data-action="tl-edit" data-id="${esc(c.id)}" data-key="insp-edit">${tx("timeline.edit")}</button></p>` : processEditor(id, r, c, "h3")}
         <p><button type="button" class="link-btn" data-action="select" data-type="stage" data-id="${esc(s.id)}" data-key="insp-stage">${tx("inspector.showStage", { name: s.name })}</button></p>`;
     } else if (sel && sel.type === "stage" && stg(r, sel.id)) {
@@ -900,15 +1065,17 @@
       body = `<h2 id="insp-h">${user(s.name, r.lang)}</h2>
         <p class="muted">${tx(`stageKind.${s.kind}`)} · ${tx("position", { n: n + 1, total: r.stages.length })}</p>
         <h3>${tx("inspector.steps")}</h3>
-        ${s.steps.length ? `<ol class="steps">${s.steps.map((x) => `<li>${user(stepText(x), r.lang)}</li>`).join("")}</ol>` : `<p class="missing-line"><span aria-hidden="true">!</span> ${tx("stage.noStepsAny")}</p>`}
-        ${s.steps.length || store.timeline ? "" : processEditor(id, r, columnOf(r, s.id), "h3")}
-        <p class="hint">${tx("inspector.stepsNote")}</p>
+        ${s.steps.length ? `<ol class="steps">${s.steps.map((x) => `<li>${timelineFirst() ? `<button type="button" class="link-btn" data-action="tl-select" data-type="step" data-id="${esc(x.id)}" data-key="insp-step-${esc(x.id)}">${user(stepText(x), r.lang)}</button>` : user(stepText(x), r.lang)}</li>`).join("")}</ol>` : timelineFirst() ? "" : `<p class="missing-line"><span aria-hidden="true">!</span> ${tx("stage.noStepsAny")}</p>`}
+        ${s.steps.length || (store.timeline && !timelineFirst()) ? "" : processEditor(id, r, columnOf(r, s.id), "h3", timelineFirst() ? t("inspector.processValues") : null)}
+        ${timelineFirst() ? `<div class="button-row"><button type="button" class="btn btn-small" data-action="add-step" data-stage="${esc(s.id)}" data-key="insp-add-step">${tx("step.add")}</button></div>` : `<p class="hint">${tx("inspector.stepsNote")}</p>`}
         <h3>${tx("stage.additions", { count: adds.length })}</h3>
-        ${adds.length ? `<ul class="plain">${adds.map((a) => `<li><button type="button" class="link-btn" data-action="select" data-type="addition" data-id="${esc(a.id)}" data-key="insp-add-${esc(a.id)}">${user(ing(r, a.ing).name, r.lang)}</button> ${esc(qty(a.amount))}</li>`).join("")}</ul>` : `<p class="muted">${tx("value.none")}</p>`}
+        ${adds.length ? `<ul class="plain">${adds.map((a) => `<li><button type="button" class="link-btn" data-action="${timelineFirst() ? "tl-select" : "select"}" data-type="addition" data-id="${esc(a.id)}" data-key="insp-add-${esc(a.id)}">${user(ing(r, a.ing).name, r.lang)}</button> ${esc(qty(a.amount))}</li>`).join("")}</ul>` : `<p class="muted">${tx("value.none")}</p>`}
         <div class="button-row">
           <button type="button" class="btn btn-small" data-action="move-stage" data-stage="${esc(s.id)}" data-dir="-1" data-key="insp-up" ${n === 0 ? 'aria-disabled="true"' : ""}>${tx("stage.moveEarlier")}</button>
           <button type="button" class="btn btn-small" data-action="move-stage" data-stage="${esc(s.id)}" data-dir="1" data-key="insp-down" ${n === r.stages.length - 1 ? 'aria-disabled="true"' : ""}>${tx("stage.moveLater")}</button>
+          ${timelineFirst() ? `<button type="button" class="btn btn-small" data-action="remove-stage" data-stage="${esc(s.id)}" data-key="insp-rm-stage" ${adds.length ? 'aria-disabled="true" aria-describedby="rm-stage-note"' : ""}>${tx("stage.remove")}</button>` : ""}
         </div>
+        ${timelineFirst() && adds.length ? `<p class="hint" id="rm-stage-note">${tx("stage.removeBlocked")}</p>` : ""}
         <p class="hint">${tx("stage.orderNote")}</p>`;
     } else {
       const err = store.fieldErrors["recipe-name"];
@@ -924,7 +1091,7 @@
           <dt>${tx("field.equipment")}</dt><dd>${tx("value.noneSelected")}</dd>
           <dt>${tx("field.language")}</dt><dd>${tx("language.en")}</dd>
         </dl>
-        <p class="hint">${tx("inspector.selectHint")}</p>`;
+        <p class="hint">${tx(timelineFirst() ? "inspector.selectHintMain" : "inspector.selectHint")}</p>`;
     }
     return `<aside class="inspector panel" aria-labelledby="insp-h" data-region="inspector">${body}</aside>`;
   }
@@ -1076,6 +1243,22 @@
       run(id, { op: "set_ingredient_property", ingredient: i.id, property: prop, value, focus: key },
         p.clear ? t("status.propertyCleared", { name: i.name, property: t(`prop.${prop}`) })
           : t("status.propertyChanged", { name: i.name, property: t(`prop.${prop}`), after: qty(value) }));
+    } else if (kind === "timing") {
+      const a = add(r, el.dataset.addition); const s = stg(r, a.stage); const text = el.value.trim();
+      let timing = text || null;
+      if (s.kind === "boil" && /^-?[\d.,]+(\s*min(utes)?)?$/i.test(text)) {
+        const num = text.replace(/\s*min(utes)?$/i, ""); const total = boilMinutes(s);
+        const message = !/^\d+(\.\d+)?$/.test(num) ? t("timing.error.number", { text }) : total && Number(num) > total ? t("timing.error.long", { n: Number(total.toPrecision(4)) }) : null;
+        if (message) { store.fieldErrors[key] = { message, text: el.value }; render(); return; }
+        timing = t("timing.beforeEnd", { n: Number(num) });
+      }
+      delete store.fieldErrors[key];
+      if (timing === (a.timing || null) || (s.kind === "boil" && minutesBefore(timing) != null && minutesBefore(timing) === minutesBefore(a.timing))) { render(); return; }
+      run(id, { op: "set_addition_timing", addition: a.id, timing, focus: key }, t("status.timingChanged", { name: ing(r, a.ing).name, before: a.timing || t("value.none"), after: timing || t("value.none") }));
+    } else if (kind === "step-name") {
+      const c = columnOf(r, el.dataset.target); const name = el.value.trim();
+      if (name === (c.step.name || "")) { render(); return; }
+      changeSteps(id, c.stage, (steps) => steps.map((x) => (x.id === c.id ? { ...x, name, tpl: name, text: name } : x)), key, key, t("step.renamed", { before: columnName(c), after: name || t("step.blank") }));
     } else if (kind === "process") {
       const c = columnOf(r, el.dataset.target); const f = el.dataset.field; const cur = c.t[f];
       if (el.value === (cur ? rangeText(cur) : "")) { delete store.fieldErrors[key]; return; }
@@ -1101,51 +1284,128 @@
     }
   }
 
+  // Every change to a stage's steps is one command with one undo.
+  function changeSteps(id, s, f, focus, backFocus, message) {
+    run(id, { op: "set_steps", stage: s.id, value: { steps: f(clone(s.steps)) }, focus, backFocus }, message);
+  }
+  function addStep(id, stageId, after) {
+    const r = working(id); const s = stg(r, stageId);
+    store.newCount += 1; const own = s.temp || s.dur;
+    const x = { id: `custom-t${store.newCount}`, name: "", tpl: "", text: "" };
+    store.selection = { type: "step", id: x.id };
+    store.pendingFocus = `stepname-${x.id}`;
+    changeSteps(id, s, (steps) => {
+      // A stage that had its own temperature or duration keeps it, as its first step.
+      if (!steps.length && own) steps.push({ id: `${x.id}-first`, name: "", tpl: "", text: "", ...(s.temp ? { temp: s.temp } : {}), ...(s.dur ? { dur: s.dur } : {}) });
+      steps.splice(after ? steps.findIndex((y) => y.id === after) + 1 : steps.length, 0, x); return steps;
+    }, `tp-${x.id}`, `tstep-${s.id}`, t("step.added", { name: s.name }));
+  }
+  function removeStep(id, stepId) {
+    const c = columnOf(working(id), stepId); const s = c.stage;
+    store.selection = { type: "stage", id: s.id }; store.pendingFocus = `tstage-${s.id}`;
+    changeSteps(id, s, (steps) => steps.filter((x) => x.id !== stepId), `tstage-${s.id}`, `tp-${stepId}`, t("step.removed", { name: columnName(c) }));
+  }
+  function moveStep(id, stepId, dir, key) {
+    const c = columnOf(working(id), stepId); const s = c.stage; const from = s.steps.indexOf(c.step);
+    changeSteps(id, s, (steps) => { const [x] = steps.splice(from, 1); steps.splice(from + dir, 0, x); return steps; }, key, key, t("step.moved", { name: columnName(c), n: from + dir + 1, total: s.steps.length }));
+  }
+  function startOutline(id, which) {
+    const stages = OUTLINES[which].map((kind) => { store.newCount += 1; return { id: `custom-s${store.newCount}`, kind, name: t(`stageKind.${kind}`), params: null, steps: [] }; });
+    store.pendingFocus = `tp-${stages[0].id}`;
+    run(id, { op: "set_stages", stages, focus: `tp-${stages[0].id}`, backFocus: `outline-${which}` }, t("outline.added", { count: stages.length }));
+  }
+
   function setProcessValue(id, c, f, value, focus) {
     run(id, { op: "set_process_value", target: c.id, field: f, value, focus },
       t("timeline.changed", { name: columnName(c), field: t(`timeline.${f}`), before: valueText(c.t[f]), after: valueText(value) }));
   }
 
-  // ---------- dragging a timeline point: optional; the fields do the same (WCAG 2.5.7) ----------
-  // Moves in whole degrees of the stored unit, so dragging never changes the
-  // unit. One command on release; Escape or a cancelled pointer changes nothing.
+  // ---------- dragging: optional; the fields do the same (WCAG 2.5.7) ----------
+  // A temperature moves in whole degrees of the stored unit, so dragging never
+  // changes the unit. Past the top or bottom of the axis, the axis grows. A
+  // boil mark moves in whole minutes. One command on release; Escape or a
+  // cancelled pointer changes nothing.
   let drag = null; let suppressClick = false;
   function onTimelineDown(e) {
-    const el = e.target.closest && e.target.closest(".tl-point");
-    if (!el || e.button !== 0 || !e.isPrimary) return;
+    if (e.button !== 0 || !e.isPrimary || !e.target.closest) return;
+    const mark = e.target.closest(".tl-mark");
+    if (mark) return onMarkDown(e, mark);
+    const el = e.target.closest(".tl-point");
+    if (!el) return;
     const id = route().id; const cols = columnsOf(working(id)); const i = Number(el.dataset.tl);
-    drag = { id, el, i, cols, scale: timelineScale(cols), from: cols[i].t.temp, to: null, y0: e.clientY, moved: false, cancelled: false, height: el.closest(".tl-plot").clientHeight, pointer: e.pointerId };
+    const scale = timelineScale(cols);
+    drag = { kind: "temp", id, el, i, cols, scale, start: scale, from: cols[i].t.temp, to: null, y0: e.clientY, moved: false, cancelled: false, height: el.closest(".tl-plot").clientHeight, pointer: e.pointerId };
     el.setPointerCapture(e.pointerId);
   }
+  // Redraws the axis, grid, lines and every point for a scale and a value.
   function showDrag(x) {
-    const { el, i, cols, scale } = drag; const top = scale.top(x); const bottom = scale.bottom(x);
-    el.style.insetBlockStart = `${(top + bottom) / 2}%`;
+    if (drag.kind === "mark") return showMark(x);
+    const { el, i, cols } = drag;
+    const temps = cols.map((c, n) => (n === i ? x : c.t.temp));
+    const scale = timelineScale(cols, temps, drag.start); drag.scale = scale;
+    const frame = el.closest(".tl-frame");
+    frame.querySelector(".tl-axis").innerHTML = axisLabels(scale, t(`unit.${scale.u}.short`));
+    frame.querySelector(".tl-grid").innerHTML = gridLines(scale);
+    frame.querySelector(".tl-line").innerHTML = timelineLines(temps, scale, columnEdges(columnWidths(cols)));
+    frame.querySelectorAll(".tl-point").forEach((p) => { const v = temps[Number(p.dataset.tl)]; p.style.insetBlockStart = `${(scale.top(v) + scale.bottom(v)) / 2}%`; });
     el.querySelector(".tl-temp").textContent = pointLabel(x);
-    const range = document.querySelector(`[data-tl-range="${i}"]`); if (range) range.style.insetBlockStart = `${top}%`;
-    document.querySelector(".tl-line").innerHTML = timelineLines(cols.map((c, n) => (n === i ? x : c.t.temp)), scale);
   }
   function onTimelineMove(e) {
     if (!drag || drag.cancelled || e.pointerId !== drag.pointer) return;
+    if (drag.kind === "mark") return onMarkMove(e);
     const dy = e.clientY - drag.y0;
     if (!drag.moved && Math.abs(dy) < 4) return;
     drag.moved = true; drag.el.classList.add("is-dragging");
-    const { scale, from } = drag;
-    const perUnit = from.u === scale.u ? 1 : convertScale(1, from.u, scale.u) - convertScale(0, from.u, scale.u);
-    // Stay inside the visible axis; a value beyond it can be typed.
-    const inAxis = (v) => { const y = scale.y(convertScale(v, from.u, scale.u)); return y >= 0 && y <= 100; };
-    let d = Math.round(-((dy / drag.height) * (scale.hi - scale.lo)) / perUnit);
+    const { start, from } = drag;
+    const perUnit = from.u === start.u ? 1 : convertScale(1, from.u, start.u) - convertScale(0, from.u, start.u);
+    // The same distance always means the same change, at the starting scale.
+    const d = Math.round(-((dy / drag.height) * (start.hi - start.lo)) / perUnit);
     const shift = (n) => {
       const snap = (v) => String(Math.round(Number(v) + n));
       // A range moves as a whole and keeps its width.
       const lo = from.hi == null ? snap(from.lo) : String(Number((Number(from.lo) + n).toPrecision(9)));
       return { lo, hi: from.hi == null ? null : String(Number((Number(from.hi) + n).toPrecision(9))), u: from.u };
     };
-    while (d && !(inAxis(shift(d).lo) && inAxis(shift(d).hi ?? shift(d).lo))) d -= Math.sign(d);
     drag.to = d ? shift(d) : from;
     showDrag(drag.to);
   }
+
+  // A boil mark: when an addition goes in, in minutes before the end.
+  function onMarkDown(e, mark) {
+    const id = route().id; const r = working(id); const a = add(r, mark.dataset.mark); const s = stg(r, mark.dataset.stage);
+    const line = mark.parentElement;
+    drag = { kind: "mark", id, el: mark, line, aid: a.id, total: boilMinutes(s), from: minutesBefore(a.timing), to: null, x0: e.clientX, moved: false, cancelled: false,
+      width: line.clientWidth, rtl: getComputedStyle(line).direction === "rtl", pointer: e.pointerId };
+    mark.setPointerCapture(e.pointerId);
+  }
+  function showMark(m) {
+    const { el, line, total } = drag; const pos = ((total - m) / total) * 100;
+    el.style.insetInlineStart = `${pos.toFixed(2)}%`;
+    const tip = line.querySelector(".tl-mark-tip"); tip.hidden = m === drag.from && !drag.moved;
+    tip.textContent = t("timeline.markTip", { n: m }); tip.style.insetInlineStart = `${pos.toFixed(2)}%`;
+  }
+  function onMarkMove(e) {
+    const dx = (e.clientX - drag.x0) * (drag.rtl ? -1 : 1);
+    if (!drag.moved && Math.abs(dx) < 4) return;
+    drag.moved = true; drag.el.classList.add("is-dragging");
+    // Right is later in the boil, so fewer minutes before its end.
+    drag.to = Math.min(drag.total, Math.max(0, Math.round(drag.from - (dx / drag.width) * drag.total)));
+    showMark(drag.to);
+  }
+  function endMark(commit) {
+    const { id, el, line, aid, from, to, moved, cancelled } = drag;
+    drag = null; el.classList.remove("is-dragging"); line.querySelector(".tl-mark-tip").hidden = true;
+    const r = working(id); const a = add(r, aid);
+    store.selection = { type: "addition", id: aid }; store.pendingFocus = `chip-${aid}`;
+    if (!moved || cancelled || !commit || to === from) { needsRender = true; return; }
+    const timing = t("timing.beforeEnd", { n: to });
+    run(id, { op: "set_addition_timing", addition: aid, timing, focus: `chip-${aid}` },
+      t("status.timingChanged", { name: ing(r, a.ing).name, before: a.timing, after: timing }));
+  }
+
   function endDrag(commit) {
     if (!drag) return;
+    if (drag.kind === "mark") return endMark(commit);
     const { id, el, i, cols, from, to, moved, cancelled } = drag;
     if (moved && (!commit || cancelled)) showDrag(from);
     drag = null; el.classList.remove("is-dragging");
@@ -1169,7 +1429,9 @@
   }
 
   // ---------- dialogs ----------
-  function openAddIngredient(id) {
+  const STAGE_TYPE = { mash: "grain", steep: "grain", boil: "hops", whirlpool: "hops", fermentation: "dryYeastPackaged" };
+  function openAddIngredient(id, stageId = null, opener = "add-ingredient") {
+    store.opener = opener;
     const r = working(id);
     const dlg = document.getElementById("dlg-add");
     if (!r.stages.length) { announce(t("addIngredient.needStage")); store.pendingFocus = "add-stage"; render(); return; }
@@ -1191,13 +1453,17 @@
         <p class="hint" id="ai-unit-hint"></p>
       </fieldset>
       <div class="field"><label for="ai-stage">${tx("field.stage")}</label>
-        <select id="ai-stage" name="stage">${r.stages.map((s) => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join("")}</select></div>
-      <div class="field"><label for="ai-timing">${tx("col.timing")} <span class="muted">${tx("field.optional")}</span></label><input id="ai-timing" name="timing" type="text" autocomplete="off" lang="${esc(r.lang)}" dir="auto"></div>
+        <select id="ai-stage" name="stage">${r.stages.map((s) => `<option value="${esc(s.id)}"${s.id === stageId ? " selected" : ""}>${esc(s.name)}</option>`).join("")}</select></div>
+      <div class="field"><label for="ai-timing">${tx("col.timing")} <span class="muted">${tx("field.optional")}</span></label><input id="ai-timing" name="timing" type="text" autocomplete="off" lang="${esc(r.lang)}" dir="auto" aria-describedby="ai-timing-hint">
+        <p class="hint" id="ai-timing-hint"></p></div>
       <div class="button-row"><button type="submit" class="btn btn-primary" value="add">${tx("addIngredient.submit")}</button>
         <button type="button" class="btn" data-action="close-dialog">${tx("action.cancel")}</button></div>
     </form>`;
     dlg.setAttribute("aria-labelledby", "dlg-add-h");
+    if (stageId && STAGE_TYPE[stg(r, stageId).kind]) dlg.querySelector("#ai-type").value = STAGE_TYPE[stg(r, stageId).kind];
     refreshAddUnits(dlg.querySelector("form"), false);
+    const timingHint = () => { dlg.querySelector("#ai-timing-hint").textContent = t(stg(r, dlg.querySelector("#ai-stage").value).kind === "boil" ? "timing.boilHint" : "timing.hint"); };
+    timingHint(); dlg.querySelector("#ai-stage").addEventListener("change", timingHint);
     dlg.querySelector("#ai-amount").addEventListener("input", (e) => {
       // Typing a unit after the number ("1.5 kg") sets the unit select.
       const m = e.target.value.trim().match(/^[0-9][0-9.,]*\s*([A-Za-z][A-Za-z .]*)$/);
@@ -1239,6 +1505,12 @@
     let amount = null;
     const parsed = parseAmount(String(f.get("amount")), String(f.get("unit")), dimsFor(kind));
     if (parsed.error) errors.push({ field: "ai-amount", message: parsed.error }); else amount = parsed.value;
+    let timing = String(f.get("timing")).trim() || null; const into = stg(working(id), String(f.get("stage")));
+    if (timing && into.kind === "boil" && /^\d+(\.\d+)?(\s*min(utes)?)?$/i.test(timing)) {
+      const n = parseFloat(timing); const total = boilMinutes(into);
+      if (total && n > total) errors.push({ field: "ai-timing", message: t("timing.error.long", { n: Number(total.toPrecision(4)) }) });
+      timing = t("timing.beforeEnd", { n });
+    }
     form.querySelectorAll(".field-error").forEach((e) => e.remove());
     form.querySelectorAll("[aria-invalid]").forEach((e) => { e.removeAttribute("aria-invalid"); e.setAttribute("aria-describedby", (e.getAttribute("aria-describedby") || "").replace(/\S+-err/g, "").trim()); });
     const summary = form.querySelector(".error-summary");
@@ -1256,35 +1528,47 @@
     }
     store.newCount += 1;
     const ingredient = { id: `custom-i${store.newCount}`, kind, name, props: {} };
-    const addition = { id: `custom-a${store.newCount}`, ing: ingredient.id, stage: String(f.get("stage")), amount, timing: String(f.get("timing")).trim() || null };
+    const addition = { id: `custom-a${store.newCount}`, ing: ingredient.id, stage: String(f.get("stage")), amount, timing };
     document.getElementById("dlg-add").close();
     store.selection = { type: "addition", id: addition.id };
-    store.pendingFocus = `ing-${addition.id}`;
+    store.pendingFocus = timelineFirst() && store.opener !== "add-ingredient" ? `chip-${addition.id}` : `ing-${addition.id}`;
+    store.opener = null;
     run(id, { op: "add_custom_ingredient", ingredient, addition, focus: `ing-${addition.id}` }, t("status.ingredientAdded", { name }));
   }
 
+  const STAGE_ORDER = ["mash", "steep", "lauter", "boil", "whirlpool", "chilling", "fermentation", "conditioning", "packaging"];
   function openAddStage(id) {
-    const dlg = document.getElementById("dlg-add");
-    const kinds = ["mash", "steep", "lauter", "boil", "whirlpool", "chilling", "fermentation", "conditioning", "packaging"];
+    const dlg = document.getElementById("dlg-add"); const r = working(id);
+    store.opener = "add-stage";
+    const kinds = STAGE_ORDER;
+    // A suggested place, from the usual order of stages; the person can change it.
+    const usual = (kind) => { const rank = STAGE_ORDER.indexOf(kind); let after = ""; r.stages.forEach((s) => { if (STAGE_ORDER.indexOf(s.kind) <= rank) after = s.id; }); return after; };
     dlg.innerHTML = `<form method="dialog" data-form="add-stage" data-recipe="${esc(id)}">
       <h2 id="dlg-stage-h">${tx("addStage.title")}</h2>
       <div class="field"><label for="as-kind">${tx("addStage.kind")}</label>
         <select id="as-kind" name="kind">${kinds.map((k) => `<option value="${k}">${tx(`stageKind.${k}`)}</option>`).join("")}</select></div>
+      <div class="field"${r.stages.length ? "" : " hidden"}><label for="as-after">${tx("addStage.after")}</label>
+        <select id="as-after" name="after"><option value="">${tx("addStage.first")}</option>${r.stages.map((s, n) => `<option value="${esc(s.id)}">${esc(t("addStage.afterStage", { n: n + 1, name: s.name }))}</option>`).join("")}</select></div>
       <p class="hint">${tx("addStage.note")}</p>
       <div class="button-row"><button type="submit" class="btn btn-primary">${tx("addStage.submit")}</button>
         <button type="button" class="btn" data-action="close-dialog">${tx("action.cancel")}</button></div></form>`;
     dlg.setAttribute("aria-labelledby", "dlg-stage-h");
     dlg.showModal();
-    dlg.querySelector("select").focus();
+    const kindSel = dlg.querySelector("#as-kind"); const afterSel = dlg.querySelector("#as-after");
+    afterSel.value = usual(kindSel.value);
+    kindSel.addEventListener("change", () => { afterSel.value = usual(kindSel.value); });
+    kindSel.focus();
   }
 
   function submitAddStage(form) {
-    const id = form.dataset.recipe; const kind = new FormData(form).get("kind");
+    const id = form.dataset.recipe; const kind = new FormData(form).get("kind"); const after = new FormData(form).get("after");
+    const index = after ? working(id).stages.findIndex((s) => s.id === after) + 1 : 0;
     store.newCount += 1;
     const stage = { id: `custom-s${store.newCount}`, kind, name: t(`stageKind.${kind}`), params: null, steps: [] };
     document.getElementById("dlg-add").close();
-    store.pendingFocus = `stage-${stage.id}`;
-    run(id, { op: "add_stage", stage, focus: `stage-${stage.id}` }, t("status.stageAdded", { name: stage.name }));
+    store.pendingFocus = timelineFirst() ? `tstage-${stage.id}` : `stage-${stage.id}`;
+    store.opener = null;
+    run(id, { op: "add_stage", stage, index, focus: `stage-${stage.id}` }, t("status.stageAdded", { name: stage.name }));
   }
 
   // Command palette: every command by name (U1).
@@ -1300,7 +1584,8 @@
         { key: "action.review", run: () => go(`#/recipe/${encodeURIComponent(id)}/review`) },
         { key: "ingredients.add", run: () => { if (route().view !== "editor") go(`#/recipe/${encodeURIComponent(id)}`); setTimeout(() => openAddIngredient(id)); } },
         { key: "process.addStage", run: () => openAddStage(id) },
-        { key: store.timeline ? "palette.hideTimeline" : "palette.showTimeline", run: () => { store.timeline = !store.timeline; render(); } },
+        ...(timelineFirst() ? [] : [{ key: store.timeline ? "palette.hideTimeline" : "palette.showTimeline", run: () => { store.timeline = !store.timeline; render(); } }]),
+        { key: timelineFirst() ? "palette.layoutTables" : "palette.layoutTimeline", run: () => setPref("layout", timelineFirst() ? "tables" : "timeline") },
         { key: store.graph ? "palette.hideGraph" : "palette.showGraph", run: () => { store.graph = !store.graph; render(); } },
       );
     }
@@ -1366,15 +1651,18 @@
   function setPref(name, value) {
     if (name === "theme") { if (value === "system") delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = value; }
     if (name === "density") document.documentElement.dataset.density = value;
+    if (name === "layout") { setLayout(value); render(); }
     try { localStorage.setItem(`ui-prototype.${name}`, value); } catch (_) { /* storage unavailable: fine */ }
     const sel = document.querySelector(`[data-pref="${name}"]`); if (sel) sel.value = value;
     announce(t("status.prefChanged", { name: t(`pref.${name}`), value: t(`pref.${name}.${value}`) }));
   }
+  // Which view of the recipe comes first. Both show and edit the same draft.
+  function setLayout(value) { store.layout = value === "tables" ? "tables" : "timeline"; store.graph = store.layout === "tables"; }
   function loadPrefs() {
-    for (const name of ["theme", "density"]) {
+    for (const name of ["theme", "density", "layout"]) {
       let v = null;
       try { v = localStorage.getItem(`ui-prototype.${name}`); } catch (_) { /* ignore */ }
-      if (v) { if (name === "theme" && v !== "system") document.documentElement.dataset.theme = v; if (name === "density") document.documentElement.dataset.density = v; }
+      if (v) { if (name === "theme" && v !== "system") document.documentElement.dataset.theme = v; if (name === "density") document.documentElement.dataset.density = v; if (name === "layout") setLayout(v); }
       const sel = document.querySelector(`[data-pref="${name}"]`); if (sel && v) sel.value = v;
     }
   }
@@ -1459,6 +1747,8 @@
       if (el.dataset.action === "accept-proposal") announce(t("proposal.blocked"));
       else if (el.dataset.action === "undo") announce(t("status.nothingToUndo"));
       else if (el.dataset.action === "redo") announce(t("status.nothingToRedo"));
+      else if (el.dataset.action === "remove-stage") announce(t("stage.removeBlocked"));
+      else if (el.dataset.action === "move-step") announce(t(el.dataset.dir === "-1" ? "step.alreadyFirst" : "step.alreadyLast"));
       else if (el.dataset.action === "move-stage") announce(t(el.dataset.dir === "-1" ? "status.alreadyFirst" : "status.alreadyLast"));
       return;
     }
@@ -1467,6 +1757,22 @@
       case "clear-search": store.query = ""; store.pendingFocus = "query"; return render();
       case "select": store.pendingFocus = el.dataset.key; return select(el.dataset.type, el.dataset.id);
       case "tl-point": store.pendingFocus = `temp-${el.dataset.id}`; return select(el.dataset.type, el.dataset.id);
+      // On the timeline, choosing something opens its first field beside it.
+      case "tl-select": {
+        const r = working(id); const type = el.dataset.type; const x = el.dataset.id;
+        store.pendingFocus = type === "addition" ? `amt-i-${x}` : type === "step" ? `temp-${x}` : el.dataset.key;
+        if (type === "stage" && !stg(r, x)) return undefined;
+        return select(type, x);
+      }
+      case "tl-more": store.moreChips[el.dataset.id] = !store.moreChips[el.dataset.id]; return render();
+      case "add-step": return addStep(id, el.dataset.stage, el.dataset.after);
+      case "remove-step": return removeStep(id, el.dataset.id);
+      case "move-step": return moveStep(id, el.dataset.id, Number(el.dataset.dir), el.dataset.key);
+      case "outline": return startOutline(id, el.dataset.outline);
+      case "remove-stage": {
+        const s = stg(working(id), el.dataset.stage); store.selection = null; store.pendingFocus = "add-stage";
+        return run(id, { op: "remove_stage", stage: s.id, focus: "add-stage" }, t("stage.removed", { name: s.name }));
+      }
       case "tl-edit": store.pendingFocus = `temp-${el.dataset.id}`; return render();
       case "tl-table": store.timelineTable = !store.timelineTable; return render();
       case "undo": return undo(id);
@@ -1481,17 +1787,17 @@
       case "dismiss-toast": document.getElementById("toast").hidden = true; return;
       case "remove": {
         const r = working(id); const a = add(r, el.dataset.addition); const i = ing(r, a.ing);
-        store.pendingFocus = "add-ingredient";
+        store.pendingFocus = el.dataset.key === "insp-rm" ? `tadd-${a.stage}` : "add-ingredient";
         if (store.selection && store.selection.id === a.id) store.selection = null;
         return run(id, { op: "remove_addition", addition: a.id, focus: "add-ingredient" }, t("status.removed", { name: i.name, stage: stg(r, a.stage).name }));
       }
       case "move-stage": return moveStage(id, el.dataset.stage, Number(el.dataset.dir), el.dataset.key);
-      case "add-ingredient": return openAddIngredient(id);
+      case "add-ingredient": return openAddIngredient(id, el.dataset.stage || null, el.dataset.key);
       case "add-stage": return openAddStage(id);
       case "close-dialog": return el.closest("dialog").close();
       case "advice": {
         const a = advisories(working(id))[Number(el.dataset.index)];
-        if (a.select) { store.selection = a.select; store.pendingFocus = a.focusProp ? `prop-${add(working(id), a.select.id).ing}-${a.focusProp}` : `stage-${a.select.id}`; render(); }
+        if (a.select) { store.selection = a.select; store.pendingFocus = a.focusProp ? `prop-${add(working(id), a.select.id).ing}-${a.focusProp}` : `${timelineFirst() ? "tstage" : "stage"}-${a.select.id}`; render(); }
         else if (a.target) { const t2 = document.querySelector(`[data-key="${a.target}"]`); if (t2) t2.focus(); }
         return;
       }
@@ -1525,6 +1831,7 @@
   function onKeydown(e) {
     if (drag && e.key === "Escape") {
       e.preventDefault(); if (drag.moved) showDrag(drag.from);
+      if (drag.kind === "temp") drag.scale = drag.start;
       drag.cancelled = true; announce(t("status.editCancelled")); return;
     }
     const mod = e.ctrlKey || e.metaKey;
@@ -1548,7 +1855,7 @@
       else if (e.key === "Escape") { e.target.value = e.target.defaultValue; delete store.fieldErrors[e.target.dataset.key]; delete store.pendingUnit[e.target.dataset.key]; render(); announce(t("status.editCancelled")); }
     }
     // Timeline points and the graph stand-in: arrow keys move focus (roving tabindex), never a value.
-    const roving = e.target.dataset && (e.target.dataset.graph ? "[data-graph]" : e.target.dataset.tl ? "[data-tl]" : null);
+    const roving = e.target.dataset && (e.target.dataset.graph ? "[data-graph]" : e.target.dataset.chip ? "[data-chip]" : e.target.dataset.tl ? "[data-tl]" : null);
     if (roving && ["ArrowRight", "ArrowLeft", "ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) {
       const nodes = [...document.querySelectorAll(roving)]; const i = nodes.indexOf(e.target);
       const next = { ArrowRight: i + 1, ArrowDown: i + 1, ArrowLeft: i - 1, ArrowUp: i - 1, Home: 0, End: nodes.length - 1 }[e.key];
@@ -1623,6 +1930,7 @@
     document.addEventListener("input", onInput);
     document.addEventListener("focusout", onFocusOut);
     document.addEventListener("submit", onSubmit);
+    document.addEventListener("toggle", (e) => { if (e.target.dataset && e.target.dataset.details === "advice") store.adviceOpen = e.target.open; }, true);
     document.addEventListener("pointerdown", () => { holdRender = true; }, true);
     document.addEventListener("pointerdown", onTimelineDown);
     document.addEventListener("pointermove", onTimelineMove);
@@ -1633,7 +1941,7 @@
     document.addEventListener("pointercancel", release, true);
     document.querySelectorAll("dialog").forEach((d) => d.addEventListener("close", () => {
       const r = route();
-      const key = d.id === "dlg-add" ? "add-ingredient" : null;
+      const key = d.id === "dlg-add" ? store.opener : null; // null after a submit, which sets its own focus
       if (key && r.view === "editor" && !store.pendingFocus) { const b = document.querySelector(`[data-key="${key}"]`); if (b) b.focus(); }
     }));
     window.addEventListener("hashchange", render);

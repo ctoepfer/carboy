@@ -27,6 +27,8 @@ function check(name, cond, extra = '') { if (!cond) failures++; console.log(`${c
     console.log(`\n=== ${eng}`);
     const browser = await pw[eng].launch();
     const page = await browser.newPage({ viewport: { width: 1360, height: 900 }, locale: 'en-US' });
+    // The first part covers the tables-first layout; the timeline-first layout has its own part below.
+    await page.addInitScript(() => { try { if (!localStorage.getItem('ui-prototype.layout')) localStorage.setItem('ui-prototype.layout', 'tables'); } catch (_) {} });
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
     page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') errors.push(m.text()); });
@@ -35,6 +37,7 @@ function check(name, cond, extra = '') { if (!cond) failures++; console.log(`${c
     page.click = async (sel, o) => { await realClick(sel, o); await page.waitForTimeout(80); };
     const status = async () => (await page.textContent('#status')).trim();
     const waitStatus = async (re) => { await page.waitForFunction((s) => new RegExp(s).test(document.getElementById('status').textContent), re.source, { timeout: 3000 }).catch(() => {}); return status(); };
+    const convert = (c) => (c * 9) / 5 + 32;
     const focusedKey = () => page.evaluate(() => document.activeElement && (document.activeElement.dataset.key || document.activeElement.tagName));
     const axe = async (label) => {
       await page.addScriptTag({ path: AXE });
@@ -323,8 +326,8 @@ function check(name, cond, extra = '') { if (!cond) failures++; console.log(`${c
     check('timeline: unedited steps read exactly as written, all recipes', unedited.length === 0, unedited.join('; '));
     await page.goto('file://' + ROOT + '#/recipe/apa-ag');
     await page.waitForSelector('.tl');
-    const tl = await page.evaluate(() => ({ points: document.querySelectorAll('.tl-point').length, gaps: document.querySelectorAll('.tl-gap').length, runs: document.querySelectorAll('.tl-line polyline').length, ranges: document.querySelectorAll('.tl-range').length, unit: document.querySelector('.tl-unit').textContent }));
-    check('timeline: 4 stated temperatures, 2 marked gaps, 2 ranges, no made-up values', tl.points === 4 && tl.gaps === 2 && tl.ranges === 2 && tl.runs === 1, JSON.stringify(tl));
+    const tl = await page.evaluate(() => ({ points: document.querySelectorAll('.tl-point').length, gaps: document.querySelectorAll('.tl-gap').length, holds: document.querySelectorAll('.tl-hold').length, joins: document.querySelectorAll('.tl-join').length, ranges: document.querySelectorAll('.tl-band').length, unit: document.querySelector('.tl-unit').textContent }));
+    check('timeline: 4 stated temperatures held, 2 marked gaps, 2 ranges, joins only between known ones', tl.points === 4 && tl.gaps === 2 && tl.ranges === 2 && tl.holds === 4 && tl.joins === 2, JSON.stringify(tl));
     check('timeline: axis in the preferred unit', tl.unit === '°F', tl.unit);
     const pt = page.locator('.tl-point').first(); const ptKey = await pt.getAttribute('data-key'); const stepId = ptKey.slice(3);
     check('timeline: point name has the stored and the preferred value', /Step 1 of 6: Mash\. Temperature: 66\.7 °C, ≈ 152 °F\. Duration: 60 min\./.test(await pt.getAttribute('aria-label')), await pt.getAttribute('aria-label'));
@@ -401,7 +404,7 @@ function check(name, cond, extra = '') { if (!cond) failures++; console.log(`${c
     if (eng === 'chromium') await axe('timeline hidden, step in inspector');
     await page.check('[data-key=timeline-toggle]');
     await page.goto('file://' + ROOT + '#/recipe/schwarz'); await page.waitForSelector('.tl');
-    check('timeline: no stated temperature, no line and no axis values', (await page.$$('.tl-point, .tl-line polyline, .tl-axis span:not(.tl-unit)')).length === 0 && (await page.$$('.tl-gap')).length === 2);
+    check('timeline: no stated temperature, no line and no axis values', (await page.$$('.tl-point, .tl-line *, .tl-axis span:not(.tl-unit)')).length === 0 && (await page.$$('.tl-gap')).length === 2);
     await page.goto('file://' + ROOT + '#/recipe/long'); await page.waitForSelector('.tl');
     if (eng === 'chromium') await axe('timeline long recipe');
     await page.locator('.tl-point').last().click(); await page.waitForTimeout(120);
@@ -430,6 +433,170 @@ function check(name, cond, extra = '') { if (!cond) failures++; console.log(`${c
     await page.screenshot({ path: `${OUT}/${eng}-320.png`, fullPage: false });
     const hscroll = await page.evaluate(() => { const w = document.documentElement.clientWidth; const wide = [...document.querySelectorAll('body *')].filter((e) => { const r = e.getBoundingClientRect(); return r.right > w + 1 && !e.closest('.table-wrap'); }).slice(0, 5).map((e) => e.className || e.tagName); return { over: document.documentElement.scrollWidth > w, wide }; });
     check('320px: no page-level horizontal scroll', !hscroll.over, hscroll.wide.join(', '));
+
+    // ---- Timeline-first layout (§3.10). ----
+    {
+      const url = 'file://' + ROOT;
+      await page.setViewportSize({ width: 1360, height: 900 });
+      await page.goto(url + '#/library');
+      await page.evaluate(() => { localStorage.setItem('ui-prototype.layout', 'timeline'); localStorage.removeItem('ui-prototype.units'); document.documentElement.removeAttribute('data-theme'); });
+      await page.reload();
+      const go = async (id) => { await page.goto(`${url}#/recipe/${id}`); await page.waitForTimeout(150); };
+      const saved = async () => (await page.textContent('.save-state')).trim();
+      const commit = async (k, v) => { await page.fill(`[data-key="${k}"]`, v); await page.press(`[data-key="${k}"]`, 'Enter'); await page.waitForTimeout(120); };
+      const undo = async () => { await page.click('[data-key=undo]'); await page.waitForTimeout(120); };
+      const chips = (cell) => page.$$eval('.tl-cell', (c, n) => [...c[n].querySelectorAll('.tl-chip')].map((x) => x.getAttribute('aria-label')), cell);
+      await go('apa-ag');
+      check('first: timeline before details before tables, in page and focus order', await page.evaluate(() => [...document.querySelector('.editor-grid').children].map((x) => x.className.split(' ').find((c) => /tl-main|inspector|editor-main/.test(c))).join() === 'tl-main,inspector,editor-main'));
+      check('first: an ordinary recipe fits at 1360 px without sideways scrolling', await page.evaluate(() => { const b = document.querySelector('.tl-scroll'); return b.scrollWidth <= b.clientWidth + 1; }));
+      const boil = await chips(1);
+      check('first: boil additions in time order with stored and preferred amounts', /Cascade, Hop\. 25\.5 g, ≈ 0\.899 oz\. 60 min/.test(boil[0]) && /15 min/.test(boil[1]) && /5 min/.test(boil[2]), boil.join(' | '));
+      const marks = await page.$$eval('.tl-mark', (m) => m.map((x) => parseFloat(x.style.insetInlineStart)));
+      check('first: boil marks to scale (60, 15, 5 of 60 min)', marks.length === 3 && marks[0] === 0 && marks[1] === 75 && Math.abs(marks[2] - 91.67) < 0.1, marks.join());
+      const ids = await page.evaluate(() => [...document.querySelectorAll('.tl-plot [data-key], .tl-lane [data-key], .inspector [data-key], .editor-main [data-key]')].map((e) => e.dataset.key));
+      check('first: no duplicate control keys', new Set(ids).size === ids.length, ids.filter((x, n) => ids.indexOf(x) !== n).join());
+      if (eng === 'chromium') await axe('timeline first');
+      await page.screenshot({ path: `${OUT}/${eng}-first.png` });
+
+      // Edit an ingredient from the timeline, by keyboard.
+      await page.focus('.tl-chip[tabindex="0"]'); await page.keyboard.press('ArrowRight'); await page.keyboard.press('ArrowRight'); await page.keyboard.press('ArrowRight');
+      const chipKey = await focusedKey(); const aid = chipKey.slice(5);
+      check('first: arrow keys move between ingredients', /15 min/.test(await page.getAttribute(`[data-key="${chipKey}"]`, 'aria-label')));
+      await page.keyboard.press('Enter'); await page.waitForTimeout(120);
+      check('first: Enter opens its amount beside the timeline', (await focusedKey()) === `amt-i-${aid}`, await focusedKey());
+      if (eng === 'chromium') await axe('timeline first, ingredient selected');
+      check('first: fields stay inside the details panel', await page.evaluate(() => { const p = document.querySelector('.inspector'); const r = p.getBoundingClientRect().right; return [...p.querySelectorAll('input,select,button')].every((x) => x.getBoundingClientRect().right <= r); }));
+      await commit(`amt-i-${aid}`, '30');
+      check('first: the amount change shows on the timeline and in the table', /30 g/.test(await page.getAttribute(`[data-key="${chipKey}"]`, 'aria-label')) && (await page.inputValue(`[data-key="amt-${aid}"]`)) === '30');
+      await commit(`time-${aid}`, '70');
+      check('first: timing longer than the boil refused', /boil is 60 min long/.test(await page.textContent(`[id="time-${aid}-err"]`)));
+      await commit(`time-${aid}`, '2');
+      check('first: timing moves the ingredient on the timeline', /2 min before end/.test((await chips(1))[2]) && /28 g|28\.3 g/.test((await chips(1))[1]), (await chips(1)).join(' | '));
+      await page.click('[data-key=review]'); await page.waitForSelector('.diff');
+      check('first: timing in review', /15 min before end/.test(await page.textContent('.diff')) && /2 min before end/.test(await page.textContent('.diff')));
+      await page.goBack(); await page.waitForSelector('.tl-main');
+      await undo(); await undo();
+      check('first: two undos restore the recipe', /Saved as/.test(await saved()), await saved());
+      await page.click(`[data-key="${chipKey}"]`); await page.waitForTimeout(120);
+      await page.selectOption(`[data-key="stg-i-${aid}"]`, { label: 'Fermentation' }); await page.waitForTimeout(120);
+      check('first: stage select moves it to another stage', (await chips(1)).length === 2 && (await chips(2)).length === 3);
+      await undo();
+
+      // Temperatures: choose, edit, drag.
+      const pk = await page.getAttribute('.tl-point >> nth=0', 'data-key'); const sid = pk.slice(3);
+      await page.click(`[data-key="${pk}"]`); await page.waitForTimeout(120);
+      check('first: choosing a temperature opens its field in the panel', (await focusedKey()) === `temp-${sid}` && await page.evaluate(() => !!document.activeElement.closest('.inspector')));
+      await commit(`temp-${sid}`, '65'); check('first: temperature edited', /65 °C/.test(await page.getAttribute(`[data-key="${pk}"]`, 'aria-label'))); await undo();
+      await page.locator(`[data-key="${pk}"]`).scrollIntoViewIfNeeded();
+      const box = await page.locator(`[data-key="${pk}"] .tl-dot`).boundingBox();
+      await page.mouse.move(box.x + 8, box.y + 8); await page.mouse.down(); await page.mouse.move(box.x + 8, box.y + 40, { steps: 4 }); await page.mouse.up(); await page.waitForTimeout(150);
+      check('first: drag is one change', /1 unsaved change/.test(await saved()), await saved()); await undo();
+      await go('marzen-ag');
+      check('first: text fits its box in narrow columns', await page.evaluate(() => [...document.querySelectorAll('.tl-gap, .tl-chip, .tl-stage')].every((x) => x.scrollWidth <= x.clientWidth + 1)));
+      await go('apa-ag');
+      const hold = await page.evaluate(() => [...document.querySelectorAll('.tl-point')].map((pt) => {
+        const i = pt.dataset.tl; const h = document.querySelector(`.tl-hold[data-i="${i}"]`).getBoundingClientRect(); const d = pt.querySelector('.tl-dot').getBoundingClientRect(); const c = pt.closest('.tl-col').getBoundingClientRect();
+        return { off: Math.abs((h.left + h.right) / 2 - (d.left + d.right) / 2) + Math.abs((h.top + h.bottom) / 2 - (d.top + d.bottom) / 2), share: h.width / c.width };
+      }));
+      check('first: each temperature is held across its column, through its point', hold.every((x) => x.off < 2.5 && x.share > 0.8), JSON.stringify(hold));
+      // Dragging past the top of the axis extends it.
+      { const top0 = await page.evaluate(() => Math.max(...[...document.querySelectorAll('.tl-axis span:not(.tl-unit)')].map((x) => Number(x.textContent))));
+        const b = await page.locator(`[data-key="${pk}"] .tl-dot`).boundingBox(); await page.mouse.move(b.x + 8, b.y + 8); await page.mouse.down();
+        await page.mouse.move(b.x + 8, b.y - 60, { steps: 4 }); await page.mouse.move(b.x + 8, b.y - 200, { steps: 8 });
+        const during = await page.evaluate(() => Math.max(...[...document.querySelectorAll('.tl-axis span:not(.tl-unit)')].map((x) => Number(x.textContent))));
+        const ptTop = await page.evaluate((k) => parseFloat(document.querySelector(`[data-key="${k}"]`).style.insetBlockStart), pk);
+        await page.mouse.up(); await page.waitForTimeout(150);
+        const s2 = await status(); const v = Number((s2.match(/to (\d+) °C/) || [])[1]);
+        check('first: dragging past the top extends the axis and keeps the point on it', during > top0 && ptTop >= 0 && ptTop <= 100 && convert(v) > top0, `${top0} -> ${during}; ${s2}`);
+        check('first: and it is one change', /1 unsaved change/.test(await saved())); await undo();
+        check('first: undo returns the axis', (await page.evaluate(() => Math.max(...[...document.querySelectorAll('.tl-axis span:not(.tl-unit)')].map((x) => Number(x.textContent))))) === top0); }
+      // Dragging a boil mark changes when the addition goes in.
+      { const markAt = async (n) => { await page.locator('.tl-ruler').scrollIntoViewIfNeeded(); return page.locator('.tl-mark').nth(n).boundingBox(); }; const w = (await page.locator('.tl-ruler-line').boundingBox()).width;
+        let b = await markAt(1); await page.mouse.move(b.x + 12, b.y + 12); await page.mouse.down(); await page.mouse.move(b.x + 12 - w / 4, b.y + 12, { steps: 6 });
+        const tip = await page.textContent('.tl-mark-tip'); await page.mouse.up(); await page.waitForTimeout(150);
+        const s3 = await status(); const m = Number((s3.match(/to (\d+) min before end/) || [])[1]);
+        check('first: dragging a mark left gives it more time in the boil, shown while dragging', /Cascade: timing changed from 15 min before end/.test(s3) && m >= 28 && m <= 32 && /min left/.test(tip), `${tip}; ${s3}`);
+        check('first: the dragged addition is selected and focused, in its new order', /^chip-/.test(await focusedKey()) && /30 min before end|2\d min before end|3\d min before end/.test((await chips(1))[1]), (await chips(1)).join(' | '));
+        await undo(); check('first: one undo restores it', /Saved as/.test(await saved()));
+        b = await markAt(2); await page.mouse.move(b.x + 12, b.y + 12); await page.mouse.down(); await page.mouse.move(b.x - 60, b.y + 12, { steps: 4 }); await page.keyboard.press('Escape'); await page.mouse.up(); await page.waitForTimeout(150);
+        check('first: Escape cancels a mark drag', /Saved as/.test(await saved()));
+        b = await markAt(0); await page.mouse.click(b.x + 12, b.y + 12); await page.waitForTimeout(150);
+        check('first: clicking a mark selects its addition', /60 min before end/.test(await page.getAttribute('.tl-chip.is-selected', 'aria-label'))); }
+
+      // Steps.
+      const mash = await page.getAttribute('.tl-stage >> nth=0', 'data-id');
+      await page.click(`[data-key="tstep-${mash}"]`); await page.waitForTimeout(120);
+      const nk = await focusedKey(); const nid = nk.slice(9);
+      check('first: new step, focus on its name', /^stepname-/.test(nk), nk);
+      await commit(nk, 'Mash out'); await commit(`temp-${nid}`, '76 C'); await commit(`dur-${nid}`, '10');
+      check('first: step named and given values; the list follows', /Mash out, 76 °C, 10 min/.test(await page.textContent('.stage-list')), (await page.textContent('.stage-list')).replace(/\s+/g, ' ').slice(0, 160));
+      await page.click('[data-key=step-up]'); await page.waitForTimeout(120);
+      check('first: step moved earlier', /1 of 2/.test(await page.textContent('.inspector')) && /moved to step 1/.test(await status()));
+      if (eng === 'chromium') await axe('timeline first, step selected');
+      await page.click('[data-key=step-rm]'); await page.waitForTimeout(120);
+      check('first: removing a step leaves the recipe as saved, focus on its stage', /Saved as/.test(await saved()) && (await focusedKey()) === `tstage-${mash}`, `${await saved()} ${await focusedKey()}`);
+      for (let n = 0; n < 6; n++) await undo();
+      check('first: six undos, back to the start', /Saved as/.test(await saved()) && (await page.$$('.tl-point, .tl-gap')).length === 6 && (await page.getAttribute('[data-key=undo]', 'aria-disabled')) === 'true');
+
+      // Add an ingredient to a stage.
+      const boilId = await page.getAttribute('.tl-stage >> nth=1', 'data-id');
+      await page.click(`[data-key="tadd-${boilId}"]`);
+      check('first: add dialog has the stage and a fitting type', (await page.inputValue('#ai-stage')) === boilId && (await page.inputValue('#ai-type')) === 'hops');
+      if (eng === 'chromium') await axe('timeline first, add dialog');
+      await page.keyboard.press('Escape'); await page.waitForTimeout(80);
+      check('first: cancel returns focus to its button', (await focusedKey()) === `tadd-${boilId}`, await focusedKey());
+      await page.click(`[data-key="tadd-${boilId}"]`);
+      await page.fill('#ai-name', 'Citra'); await page.fill('#ai-amount', '1'); await page.fill('#ai-timing', '30'); await page.click('#dlg-add [type=submit]'); await page.waitForTimeout(150);
+      check('first: added in time order, focus on it', /^chip-/.test(await focusedKey()) && /Citra, Hop\. 1 oz\. 30 min before end/.test((await chips(1))[1]), (await chips(1)).join(' | '));
+      await page.keyboard.press('Control+z'); await page.waitForTimeout(120);
+      check('first: undo removes it and focus stays on the timeline', (await chips(1)).length === 3 && await page.evaluate(() => !!document.activeElement.closest('.tl-main')), await focusedKey());
+      const rm = (await page.$$eval('.tl-chip', (c) => c.map((x) => x.dataset.key)))[0];
+      await page.click(`[data-key="${rm}"]`); await page.waitForTimeout(100); await page.click('[data-key=insp-rm]'); await page.waitForTimeout(120);
+      check('first: remove from the panel, focus on the stage’s add button', (await focusedKey()) === `tadd-${mash}`); await page.keyboard.press('Control+z'); await page.waitForTimeout(120);
+      check('first: undo brings it back, focused', (await focusedKey()) === rm, await focusedKey());
+
+      // Stages: usual place, remove, blocked remove.
+      await page.click('[data-key=add-stage]'); await page.selectOption('#as-kind', 'whirlpool'); await page.click('#dlg-add [type=submit]'); await page.waitForTimeout(150);
+      check('first: a new stage goes in its usual place', (await page.$$eval('.tl-stage', (x) => x.map((y) => y.textContent.trim()))).join() === 'Mash,Boil,Whirlpool,Fermentation,Packaging');
+      await page.click('[data-key=review]'); await page.waitForSelector('.diff');
+      check('first: adding a stage is one change', (await page.$$('.diff li')).length === 1, (await page.textContent('.diff')).replace(/\s+/g, ' ')); await page.goBack(); await page.waitForSelector('.tl-main');
+      await page.click('.tl-stage >> nth=2'); await page.waitForTimeout(100); await page.click('[data-key=insp-rm-stage]'); await page.waitForTimeout(120);
+      check('first: an empty stage can be removed', (await page.$$('.tl-stage')).length === 4 && /Saved as/.test(await saved()));
+      await page.click('.tl-stage >> nth=1'); await page.waitForTimeout(100); await page.click('[data-key=insp-rm-stage]', { force: true }); await page.waitForTimeout(120);
+      check('first: a stage with ingredients can’t be removed, and says why', (await page.$$('.tl-stage')).length === 4 && /Move or remove its ingredients/.test(await status()));
+
+      // New recipe.
+      await page.goto(url + '#/library'); await page.waitForSelector('[data-key=new-recipe]'); await page.click('[data-key=new-recipe]'); await page.waitForSelector('[data-key=outline-allGrain]');
+      if (eng === 'chromium') await axe('timeline first, new recipe');
+      await page.click('[data-key=outline-allGrain]'); await page.waitForTimeout(150);
+      check('first: outline gives four stages and no made-up value', (await page.$$('.tl-stage')).length === 4 && (await page.$$('.tl-gap')).length === 4 && (await page.$$('.tl-point, .tl-chip')).length === 0 && !/\d+ ?(°|min)/.test(await page.textContent('.tl-names')));
+      const g = await page.getAttribute('.tl-gap >> nth=0', 'data-id');
+      await page.click('.tl-gap >> nth=0'); await page.waitForTimeout(100); await commit(`temp-${g}`, '152'); await commit(`dur-${g}`, '60');
+      await page.click(`[data-key="tstep-${g}"]`); await page.waitForTimeout(120);
+      check('first: adding a step keeps the stage’s own temperature as its first step', (await page.$$('.tl-col')).length === 5 && /152 °F/.test(await page.textContent('.tl-point >> nth=0')) && /step 2/.test(await page.getAttribute('.tl-gap >> nth=0', 'aria-label')));
+      for (let n = 0; n < 4; n++) await undo();
+      check('first: undo back to the empty recipe', await page.isVisible('[data-key=outline-allGrain]'));
+
+      // Long recipe, switch, narrow, right to left, themes.
+      await go('long');
+      check('first: long stages show five and a way to see all', /Show 9 more/.test(await page.textContent('.tl-cell >> nth=0')) && (await chips(0)).length === 5);
+      const mk = await page.getAttribute('.tl-cell >> nth=0 >> [data-action=tl-more]', 'data-key'); await page.click(`[data-key="${mk}"]`); await page.waitForTimeout(100);
+      check('first: show all', (await chips(0)).length === 14 && (await focusedKey()) === mk);
+      const lb = await page.$$eval('.tl-cell', (c) => [...c[2].querySelectorAll('.tl-chip')].map((x) => x.getAttribute('aria-label')));
+      check('first: 90-minute boil in time order', /90 min/.test(lb[0]), lb[0]);
+      if (eng === 'chromium') await axe('timeline first, long recipe');
+      check('first: missing inputs still named in the strip', /Missing: Smoked malt/.test(await page.textContent('.stats-slim')));
+      await page.screenshot({ path: `${OUT}/${eng}-first-long.png`, fullPage: true });
+      for (const theme of ['dark', 'contrast']) { await go('marzen-ag'); await page.evaluate((x) => { document.documentElement.dataset.theme = x; }, theme); await page.click('.tl-chip >> nth=4'); await page.waitForTimeout(120); if (eng === 'chromium') await axe(`timeline first ${theme}`); await page.screenshot({ path: `${OUT}/${eng}-first-${theme}.png` }); }
+      await page.evaluate(() => { document.documentElement.removeAttribute('data-theme'); document.documentElement.dir = 'rtl'; }); await page.screenshot({ path: `${OUT}/${eng}-first-rtl.png` }); await page.evaluate(() => { document.documentElement.dir = 'ltr'; });
+      await page.setViewportSize({ width: 320, height: 800 }); await page.waitForTimeout(100);
+      check('first: 320px, no page-level horizontal scroll', await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth));
+      await page.screenshot({ path: `${OUT}/${eng}-first-320.png`, fullPage: true });
+      await page.setViewportSize({ width: 1360, height: 900 });
+      await page.evaluate(() => { const x = document.querySelector('[data-pref=layout]'); x.value = 'tables'; x.dispatchEvent(new Event('change', { bubbles: true })); }); await page.waitForTimeout(120);
+      check('first: switching layout keeps the recipe and puts tables first', !(await page.$('.tl-main')) && /Saved as/.test(await saved()) && await page.isVisible('.graph'));
+      await page.evaluate(() => localStorage.clear()); await page.reload(); await page.waitForTimeout(150);
+    }
     check('no console errors or missing messages', errors.length === 0, errors.join(' | '));
     await browser.close();
   }
