@@ -63,9 +63,12 @@ Shared fixture suite ⇄ Lumina (Python) and brewconvert (Python) parity
 ## 3. Dependency rules
 
 1. Recipe Core is the lowest domain layer and is tested without the shell.
-2. Modules depend on each other's public entry points only. Enforce with a
-   boundary linter (dependency-cruiser or eslint-plugin-boundaries) from the
-   first commit of code.
+2. Modules depend on each other's public entry points only.
+   [`tools/boundaries/check.mjs`](../../tools/boundaries/check.mjs) holds the
+   allowed imports and fails CI on any other, on undeclared or unused
+   dependencies, on browser or Node types, and on code that reads the clock or
+   makes random values itself. It needs only the TypeScript compiler already
+   here; run it with `npm run check:boundaries`.
 3. Commands and queries are direct typed calls. Events are only for committed
    facts (`RecipeRevisionSaved`, `MeasurementReceived`).
 4. Durable event logs exist only where history is the product: batches and
