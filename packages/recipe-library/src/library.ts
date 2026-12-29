@@ -40,7 +40,8 @@ export function createLibrary(store: LibraryStore): RecipeRepository {
             throw new LibraryError("revision-conflict", "this revision id already holds other content; revisions never change", { revision_id: envelope.revision_id });
           }
           // A retry of a save that committed: its draft is gone, or still here if this is a new attempt with the same revision.
-          if (options.draft !== undefined && (await tx.getDraft(envelope.recipe_id))?.sequence === options.draft) await tx.deleteDraft(envelope.recipe_id);
+          const own = options.draft === undefined ? undefined : await tx.getDraft(envelope.recipe_id);
+          if (own && own.sequence === options.draft && !newerSchema(own.schema_version)) await tx.deleteDraft(envelope.recipe_id);
           return { status: "already-saved", head: (await existing(tx, envelope.recipe_id)).head };
         }
         const recipe = await tx.getRecipe(envelope.recipe_id);
@@ -55,7 +56,7 @@ export function createLibrary(store: LibraryStore): RecipeRepository {
         if (recipe && !envelope.parents.includes(recipe.head)) {
           throw new LibraryError("stale-head", "this edit starts from an older revision than the current one", { head: recipe.head, parents: [...envelope.parents] });
         }
-        if (options.draft !== undefined) await current(tx, envelope.recipe_id, options.draft);
+        if (options.draft !== undefined) refuseNewer(await current(tx, envelope.recipe_id, options.draft));
         await tx.insertRevision({
           revision_id: envelope.revision_id,
           recipe_id: envelope.recipe_id,
@@ -108,6 +109,7 @@ export function createLibrary(store: LibraryStore): RecipeRepository {
         if ((prior?.sequence ?? null) !== replaces) {
           throw new LibraryError("stale-draft", "the draft changed since it was read; reopen it before writing", { recipe_id: row.recipe_id, sequence: prior?.sequence ?? null, replaces });
         }
+        refuseNewer(prior);
         const recipe = await tx.getRecipe(row.recipe_id);
         if (row.base_revision === null) {
           if (recipe) throw new LibraryError("recipe-exists", "this recipe is saved; its draft starts from one of its revisions", { recipe_id: row.recipe_id });
@@ -189,6 +191,15 @@ async function current(tx: StoreTransaction, recipeId: string, sequence: number)
   return row;
 }
 
+/**
+ * A draft from a newer version is never replaced or removed as a side effect
+ * (owner, 2026-12-28): this build can't tell what it holds. Only discardDraft
+ * and purge remove it.
+ */
+function refuseNewer(row: DraftRow | undefined): void {
+  if (row && newerSchema(row.schema_version)) throw newerDraft(row);
+}
+
 /** What's wrong with a draft, or nothing. Checked on every write and every read. */
 function draftIssues(d: Draft): string[] {
   const out: string[] = [];
@@ -237,18 +248,20 @@ function newerSchema(version: string): string | null {
   return major > SCHEMA_VERSION.major || (major === SCHEMA_VERSION.major && minor > SCHEMA_VERSION.minor) ? version : null;
 }
 
+function newerDraft(r: DraftRow): LibraryError {
+  const supported = `${SCHEMA_VERSION.major}.${SCHEMA_VERSION.minor}`;
+  return new LibraryError("unreadable-draft", `the draft was written at schema ${r.schema_version}, newer than this version reads (up to ${supported}); it is kept unchanged and can be recovered in a version that reads ${r.schema_version}, or discarded here`, {
+    recipe_id: r.recipe_id,
+    sequence: r.sequence,
+    reason: "newer-schema",
+    schema_version: r.schema_version,
+    supported,
+  });
+}
+
 function readDraft(r: DraftRow, head: string | null): StoredDraft {
-  // A draft from a newer version is left exactly as stored: it can be recovered there, or discarded here.
-  if (newerSchema(r.schema_version)) {
-    const supported = `${SCHEMA_VERSION.major}.${SCHEMA_VERSION.minor}`;
-    throw new LibraryError("unreadable-draft", `the draft was written at schema ${r.schema_version}, newer than this version reads (up to ${supported}); it is kept unchanged and can be recovered in a version that reads ${r.schema_version}, or discarded here`, {
-      recipe_id: r.recipe_id,
-      sequence: r.sequence,
-      reason: "newer-schema",
-      schema_version: r.schema_version,
-      supported,
-    });
-  }
+  // Left exactly as stored: it can be recovered in the version that wrote it, or discarded here.
+  refuseNewer(r);
   let content: Content, history_start: Content, history: readonly (readonly Json[])[];
   try {
     content = JSON.parse(r.content) as Content;

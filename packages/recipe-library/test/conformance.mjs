@@ -317,6 +317,33 @@ export function conformance(name, makeStore) {
     assert.deepEqual([opened.base_revision, opened.head], [A, B]);
   });
 
+  test(`${name}: nothing but an explicit discard changes a draft from a newer version`, async () => {
+    const store = await makeStore();
+    const lib = createLibrary(store);
+    await lib.save(rev(R1, A, []));
+    await lib.saveDraft(draftOf(R1, A), null);
+    // As a newer version would have written it, with members and bytes this one doesn't know.
+    const sequence = await store.transaction(async (tx) => {
+      const { sequence: _, ...row } = await tx.getDraft(R1);
+      return tx.putDraft({ ...row, schema_version: "0.99", content: `{ "future": 1, ${row.content.slice(1)}`, history: '[[{"op":"future_op"}]]' });
+    });
+    const row = async () => JSON.stringify(await store.transaction((tx) => tx.getDraft(R1)));
+    const before = await row();
+    const refused = async (p) => assert.rejects(p, (e) => e.code === "unreadable-draft" && e.details.reason === "newer-schema" && e.details.schema_version === "0.99");
+    await refused(lib.openDraft(R1));
+    await refused(lib.openDraftContent(R1));
+    await refused(lib.saveDraft(draftOf(R1, A), sequence));
+    await refused(lib.save(rev(R1, B, [A]), { draft: sequence }));
+    assert.equal((await lib.revisions(R1)).length, 1, "and the save that would have removed it didn't happen");
+    await lib.save(rev(R1, B, [A])); // a save that leaves the draft alone is fine
+    assert.equal((await lib.save(rev(R1, B, [A]), { draft: sequence })).status, "already-saved");
+    await lib.remove(R1, AT);
+    await lib.restore(R1);
+    assert.equal(await row(), before, "byte for byte");
+    await lib.discardDraft(R1, sequence);
+    assert.equal(await row(), undefined);
+  });
+
   test(`${name}: drafts lists unsaved work for recovery, without content, deterministically`, async () => {
     const lib = await library();
     await lib.save(rev(R1, A, []));
