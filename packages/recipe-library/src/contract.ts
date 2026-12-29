@@ -29,6 +29,8 @@ export type LibraryErrorCode =
   /** A save, discard, or close is running, so this can't start. */
   | "session-busy"
   | "session-closed"
+  /** A recovery offer was already resumed or discarded. */
+  | "offer-answered"
   /** A write may or may not have happened, and storage can't be read to find out. */
   | "outcome-unknown";
 

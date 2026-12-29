@@ -170,6 +170,7 @@ test("a recipe never saved before has no schema to keep: it is saved at this bui
 test("the draft's stamp follows the history: a new edit after undo drops the redo step, and the draft goes back to the lowest schema", async () => {
   const library = await recipeAt03();
   const s = await open(library);
+  s.edit(note(0)); // so undoing the next edit leaves unsaved work, and so a draft
   s.edit(attenuation);
   await s.flush();
   assert.equal((await draft(library)).schema_version, "0.4");
@@ -184,7 +185,7 @@ test("the draft's stamp follows the history: a new edit after undo drops the red
   assert.equal(s.edit([{ op: "clear_ingredient_property", ingredient: YEAST, property: "attenuation" }], { field: "yeast" }).status, "applied");
   await s.flush();
   assert.equal(s.content.ingredients[0].properties?.attenuation, undefined);
-  assert.equal((await draft(library)).history.length, 2, "the attenuation and its removal are one step");
+  assert.equal((await draft(library)).history.length, 3, "the attenuation and its removal are one step");
   assert.equal((await draft(library)).schema_version, "0.1", "no reachable state holds attenuation");
   // A resumed draft is measured by one replay and gives the same stamps.
   const resumed = await (await openRecipe(host(library), RECIPE)).resume();

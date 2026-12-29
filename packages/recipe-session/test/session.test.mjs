@@ -156,7 +156,7 @@ test("edits while a discard runs are refused, so the discard can't drop them sil
   assert.equal(s.discarding, true);
   assert.equal(s.edit(rename("Typed during discard")).status, "busy");
   assert.equal(s.undo(), false);
-  await assert.rejects(s.save(), (e) => e.code === "stale-draft");
+  await assert.rejects(s.save(), (e) => e.code === "session-busy");
   release();
   await discarding;
   assert.equal(s.discarding, false);
