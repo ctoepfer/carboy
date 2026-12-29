@@ -265,9 +265,16 @@ over Tauri IPC and the shell's connection, hard-killed during saves for 5 rounds
 integrity ok, WAL, `synchronous=2`, 2,532 of 2,532 revisions verify, head on the
 last saved revision.
 
-**Not verified:** power loss; macOS, Windows, iOS, and Android through the shell
-(the workflow step exists and has not run); `fullfsync` through the shell;
-migration through the shell.
+**Verified through the real shell in CI (2026-12-28, 3 kill rounds each):**
+Linux, 3,753 of 3,753 revisions verify; Windows, 1,349 of 1,349; macOS with a
+visible window, 1,979 of 1,979. On macOS with a hidden window the check page
+hangs while reading back, on `main` too (ADR 0006, open); the databases captured
+from two such hangs were intact, every revision verifying. The package tests,
+SQLite included, pass on Windows and macOS.
+
+**Not verified:** power loss; the library under test on Android, and on real
+iOS or Android devices; `fullfsync` through the shell; migration through the
+shell; the editing session through the shell anywhere but Linux.
 
 ## Not done
 
