@@ -6,7 +6,7 @@ export type { Quantity, QuantityErrorCode, QuantityIssue, QuantityValidationCode
 export { CanonicalError, canonicalBytes, canonicalize } from "./canonical.js";
 export type { Json } from "./canonical.js";
 export { canonicalSha256, sha256Hex } from "./hash.js";
-export { FORMAT, ORIGINS, RevisionError, contentHash, createRevision, isUuid, verifyRevision } from "./revision.js";
+export { FORMAT, ORIGINS, RevisionError, contentHash, createRevision, isUuid, unsavableContentIssues, verifyRevision } from "./revision.js";
 export type { Content, Envelope, NewRevision, Origin, Revision, RevisionIssue, RevisionIssueCode, VerifyResult } from "./revision.js";
 export * from "./formulas/index.js";
 export { CONFIDENCES, RESOLUTIONS, SOURCE_MEMBERS, VALUE_ORIGINS, validateProvenance } from "./provenance.js";

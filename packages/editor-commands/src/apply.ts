@@ -1,4 +1,4 @@
-import { SCHEMA_VERSION, beverageAdvisories, calculateStatistics, checkSchemaVersion, scaleRecipe, validateContent, type CalculatedStatistic, type Content } from "@carboy/recipe-core";
+import { SCHEMA_VERSION, beverageAdvisories, calculateStatistics, checkSchemaVersion, scaleRecipe, unsavableContentIssues, validateContent, type CalculatedStatistic, type Content } from "@carboy/recipe-core";
 import { CommandError, type Diagnostic } from "./diagnostics.js";
 import { diffContent, type Diff } from "./diff.js";
 import { CHANNEL_ORIGIN, OPS, PRESENTATION_OPS, commandProvenance, type Channel } from "./ops.js";
@@ -64,9 +64,11 @@ export function applyCommands(base: Content, commands: readonly unknown[], optio
 
   // Validate the complete result; intermediate states may be invalid. It must
   // also be expressible at the requested schema version (write at X), e.g. a
-  // property row newer than that MINOR.
+  // property row newer than that MINOR, and saveable as a revision: an edit
+  // that could never be saved is refused here, not at Save.
   const issues = [
     ...validateContent(work, ""),
+    ...unsavableContentIssues(work as Content, ""),
     ...checkSchemaVersion(work, version, "").map((v) => ({ code: v.code, path: v.path, message: v.message })),
   ];
   if (issues.length > 0) {

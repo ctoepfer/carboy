@@ -1,4 +1,4 @@
-import { SCHEMA_VERSION, checkSchemaVersion, isUuid, validateContent, type Content, type Json, type Revision } from "@carboy/recipe-core";
+import { SCHEMA_VERSION, checkSchemaVersion, isUuid, unsavableContentIssues, validateContent, type Content, type Json, type Revision } from "@carboy/recipe-core";
 import { readNative, writeNative, type ReadResult } from "@carboy/recipe-format";
 import { LibraryError, type Draft, type DraftRow, type DraftSummary, type LibraryStore, type RecipeRepository, type RecipeRow, type RecipeSummary, type RevisionRow, type RevisionSummary, type SaveResult, type StoredDraft, type StoreTransaction } from "./contract.js";
 
@@ -190,6 +190,8 @@ function draftIssues(d: Draft): string[] {
   out.push(...validateContent(d.content).map((i) => `${i.code} ${i.path}`));
   if (typeof d.schema_version === "string") out.push(...checkSchemaVersion(d.history_start, d.schema_version, "/history_start").map((i) => `${i.code} ${i.path}`));
   out.push(...validateContent(d.history_start, "/history_start").map((i) => `${i.code} ${i.path}`));
+  if (isRecord(d.content)) out.push(...unsavableContentIssues(d.content).map((i) => `${i.code} ${i.path}`));
+  if (isRecord(d.history_start)) out.push(...unsavableContentIssues(d.history_start, "/history_start").map((i) => `${i.code} ${i.path}`));
   if (!Array.isArray(d.history) || !d.history.every((step) => Array.isArray(step) && step.every((c) => typeof c === "object" && c !== null && !Array.isArray(c)))) {
     out.push("history is a list of command lists");
   } else if (!Number.isInteger(d.applied) || d.applied < 0 || d.applied > d.history.length) {
@@ -197,6 +199,8 @@ function draftIssues(d: Draft): string[] {
   }
   return out;
 }
+
+const isRecord = (v: unknown): boolean => typeof v === "object" && v !== null && !Array.isArray(v);
 
 function draftRow(d: Draft): Omit<DraftRow, "sequence"> {
   const issues = draftIssues(d);
