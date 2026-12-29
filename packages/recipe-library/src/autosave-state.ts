@@ -166,9 +166,17 @@ export function transition(s: AutosaveState, e: AutosaveEvent): Transition {
     }
     case "uncertain":
       return s.kind === "writing" ? check({ ...s, error: e.error }, s.next) : same;
-    case "unchecked":
-      return s.kind === "checking" ? { state: { kind: "unknown", sequence: s.sequence, operation: s.operation, error: s.error, ...(s.next ? { next: s.next } : {}) } } : same;
+    case "unchecked": {
+      if (s.kind !== "checking") return same;
+      const next = s.next ?? keptBy(s.operation);
+      return { state: { kind: "unknown", sequence: s.sequence, operation: s.operation, error: s.error, ...(next ? { next } : {}) } };
+    }
   }
+}
+
+/** The caller of a discard is told its outcome is unknown and keeps the work, so if the draft turns out to be gone, it is written again. */
+function keptBy(o: Operation): Next | undefined {
+  return o.kind === "discard" && o.held ? { target: { recipe_id: o.recipe_id, draft: o.held }, ready: true } : undefined;
 }
 
 /** Work done while a save's outcome was unknown started from that revision, so its draft says so. */

@@ -2,12 +2,13 @@
 // real library, with every write held until the sequence says how it ends:
 // ok, failed (nothing written), or lost (committed, but reported as an error).
 //
-//   node interleavings.mjs <depth> <none|failed|lost|elsewhere|unreadable> [shard] [shards]
+//   node interleavings.mjs <depth> <none|failed|lost|elsewhere|unreadable|unreadable-discard> [shard] [shards]
 //
 // `elsewhere` adds another writer that saves the recipe and one that replaces
 // its draft. `unreadable` starts with a save under way and storage that can't be
 // read, so an outcome can stay unknown while the user goes on; reads can come
-// back and fail again. The test runs a shallow depth; run it by hand to go deeper.
+// back and fail again; `unreadable-discard` starts with a discard instead. The
+// test runs a shallow depth; run it by hand to go deeper.
 import { createRevision } from "@carboy/recipe-core";
 import { createLibrary, memoryStore } from "@carboy/recipe-library";
 import { pathToFileURL } from "node:url";
@@ -43,12 +44,12 @@ async function world(fault) {
   const { session } = await openRecipe(h, first.recipeId);
   Object.assign(w, { h, real, gates, session, sessions: [session], id: first.recipeId, n: 0, typed: false, asked: 0, foreign: false, left: [], errors: [] });
   w.release = () => { open = true; w.down = false; };
-  if (fault === "unreadable") {
+  if (fault.startsWith("unreadable")) {
     session.edit(rename("mine"));
     await session.flush();
     open = false;
     w.down = true;
-    start(w, session.save());
+    start(w, fault === "unreadable" ? session.save() : session.discard({ discardUnsaved: true }));
     await turn();
   }
   open = false;
@@ -81,7 +82,7 @@ const actions = (fault) => ({
   }],
   ok: [(w) => w.gates.length > 0, (w) => w.gates.shift()("ok")],
   ...(fault === "failed" || fault === "lost" ? { [fault]: [(w) => w.gates.length > 0, (w) => w.gates.shift()(fault)] } : {}),
-  ...(fault === "unreadable" ? {
+  ...(fault.startsWith("unreadable") ? {
     lost: [(w) => w.gates.length > 0, (w) => w.gates.shift()("lost")],
     failed: [(w) => w.gates.length > 0, (w) => w.gates.shift()("failed")],
     "reads work": [(w) => w.down, (w) => { w.down = false; }],
