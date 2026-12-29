@@ -11,6 +11,8 @@
   },
   "scripts": {
     "build": "npm run build -w @carboy/recipe-core && npm run build --workspaces",
-    "test": "npm run build && npm run test --workspaces"
+    "test": "npm run build && npm run test --workspaces",
+    "check:defects": "npm run build && node tools/session-checks/defects.mjs",
+    "check:interleavings": "npm run build && node tools/session-checks/interleavings.mjs"
   }
 }
