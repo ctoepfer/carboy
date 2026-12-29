@@ -7,6 +7,8 @@ import type { ReadResult } from "@carboy/recipe-format";
 
 export type LibraryErrorCode =
   | "invalid-revision"
+  /** A name chosen for a recipe holds control characters. */
+  | "invalid-name"
   | "unreadable-revision"
   | "not-found"
   | "revision-conflict"

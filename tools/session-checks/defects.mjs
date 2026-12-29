@@ -29,6 +29,8 @@ const T = {
   interleavings: "recipe-session/test/interleavings.test.mjs",
   onDisk: "recipe-session/test/sqlite.test.mjs",
   savable: "editor-commands/test/savable.test.mjs",
+  name: "editor-commands/test/name.test.mjs",
+  sessionName: "recipe-session/test/name.test.mjs",
 };
 
 /** What goes wrong, where, the code replaced, its replacement, and the suites of which at least one must fail. */
@@ -78,6 +80,12 @@ const defects = [
   ["a failed ROLLBACK is never run again", SQLITE, "if (unsettled)", "if (false)", [T.sqlite]],
   ["a commit made after the backup is missing from it", SQLITE, "(await pragma(\"data_version\")) !== seen", "false", [T.sqlite]],
   ["an edit that can't be saved is accepted", APPLY, "...unsavableContentIssues(work, \"\"),", "", [T.savable]],
+  ["a new name may hold control characters", APPLY, "!hasControlCharacter(name)", "true", [T.name]],
+  ["an old name must be fixed before any other edit", APPLY, "name === base[\"name\"] || ", "", [T.name]],
+  ["a stored undo step must follow the rule for new names", HISTORY, "{ channel: \"editor\", replay: true }", "{ channel: \"editor\" }", [T.name]],
+  ["a redo step with an old name is dropped", SESSION, "applyCommands(content, state.entries[i], { channel: \"editor\", replay: true })", "applyCommands(content, state.entries[i], { channel: \"editor\" })", [T.sessionName]],
+  ["the schema of a step with an old name is guessed", SESSION, "applyCommands(content, entry, { channel: \"editor\", replay: true })", "applyCommands(content, entry, { channel: \"editor\" })", [T.sessionName]],
+  ["an old name stops work being kept as a copy", SESSION, "if (name !== offered)", "if (true)", [T.sessionName]],
   ["typing after a save joins the step before it", SESSION, "history.seal();", "", [T.integrity]],
 ];
 

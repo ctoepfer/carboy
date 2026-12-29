@@ -99,6 +99,11 @@ Rules:
    the result counts. So "replace the only yeast" is `add_ingredient`,
    `add_addition`, `remove_addition`, `remove_ingredient` in one list,
    where Lumina refuses the removal step on its own.
+   A changed recipe name must not contain control characters (Unicode Cc: tabs,
+   line breaks, NUL and the like; issue `control-character`). This is a rule
+   for new edits, not for reading: a name stored earlier stays valid, its
+   recipe can be edited without renaming it, and steps of a stored undo
+   history (`replay`) are applied as they were accepted.
 4. Recalculate statistics into `derived` (RECIPE_SCHEMA §9).
 5. Return the result (§6) and the diff (§7). Nothing is stored at this step.
    Storing a revision is the library's job, after the user (or, for the
@@ -139,7 +144,7 @@ supplied by the author. Every entity argument (`ingredient`, `stage`,
 
 | `op` | Arguments | Notes |
 |---|---|---|
-| `set_name` | `name` | Non-empty after trimming |
+| `set_name` | `name` | Non-empty after trimming; a changed name holds no control characters (§3) |
 | `set_beverage_type` | `type` | `beer`, `wine`, `mead`, `cider`, `sake` (D-019 open). Changing the type keeps every entity; statistics that no longer apply report "unsupported" |
 | `set_language` / `clear_language` | `language` / — | Schema 0.3. A BCP 47 tag for the recipe's own text; it changes no text (UQ5) |
 | `set_style` | `system`, `code`, *`name`* | Code must exist in the named style system's data. Lumina accepts unrecognized text as a "custom style"; here that is `set_style_text` |

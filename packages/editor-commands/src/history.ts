@@ -145,7 +145,7 @@ export class HistoryError extends Error {
 }
 
 function step(content: Content, commands: readonly Json[]): Content {
-  const r = applyCommands(content, commands, { channel: "editor" });
+  const r = applyCommands(content, commands, { channel: "editor", replay: true });
   if (r.status === "rejected") throw new HistoryError("a stored undo step no longer applies", r.diagnostics);
   return r.content;
 }
