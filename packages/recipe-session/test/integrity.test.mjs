@@ -276,6 +276,47 @@ test("returning to exactly what an uncertain save wrote leaves no draft once the
   assert.deepEqual(await recoverable(other), []);
 });
 
+test("a discard whose outcome was unknown keeps the work, stored, when it turns out to have happened; asking again finishes it", async () => {
+  for (const again of [false, true]) {
+    const { s, w, other } = await saved();
+    s.edit(rename("Mine"));
+    await s.flush();
+    w.plan.push("after");
+    w.offline = true;
+    assert.equal(await code(s.discard({ discardUnsaved: true })), "outcome-unknown");
+    assert.equal(s.content.name, "Mine");
+    w.offline = false;
+    if (again) {
+      assert.deepEqual(await s.discard({ discardUnsaved: true }), { status: "discarded" });
+      assert.deepEqual([s.content.name, s.state, await recoverable(other)], ["Saved", "clean", []]);
+    } else {
+      assert.equal(await s.retry(), "saved");
+      assert.deepEqual([s.content.name, s.state], ["Mine", "unsaved"]);
+      assert.deepEqual((await recoverable(other)).map((d) => d.name), ["Mine"], "`saved` means it survives a crash");
+    }
+  }
+});
+
+test("a copy counts as kept only while it is there", async () => {
+  for (const permanently of [false, true]) {
+    const { s, other } = await saved();
+    s.edit(rename("Mine"));
+    const { recipe_id } = await s.keepAsCopy();
+    await other.remove(recipe_id, "2026-12-29T12:00:00.000Z");
+    if (permanently) await other.purge(recipe_id);
+    assert.deepEqual(await s.discard(), { status: "unsaved-work" });
+    assert.deepEqual(await s.openCurrent(), { status: "unsaved-work" });
+    assert.equal(s.content.name, "Mine");
+  }
+  // Not known to be there: storage can't be read.
+  const { s, w } = await saved();
+  s.edit(rename("Mine"));
+  await s.flush();
+  await s.keepAsCopy();
+  w.offline = true;
+  assert.deepEqual(await s.discard(), { status: "unsaved-work" });
+});
+
 // ---- the recipe changed elsewhere
 
 test("a stale session never looks clean; openCurrent won't drop unsaved work, and says what is in the way", async () => {
@@ -428,6 +469,42 @@ test("discarding a draft another process already removed succeeds", async () => 
   await s.flush();
   await (await openRecipe(host(other), recipeId)).discard({ discardUnsaved: true });
   await s.discard({ discardUnsaved: true });
+  assert.deepEqual([s.state, s.saveStatus], ["clean", "saved"]);
+});
+
+test("a copy made after more editing holds the new work, and the first copy stays", async () => {
+  const { s, other } = await saved();
+  s.edit(rename("One"));
+  const first = await s.keepAsCopy({ name: "Kept" });
+  s.edit(note(1));
+  assert.deepEqual(await s.discard(), { status: "unsaved-work" }, "the later edit isn't in that copy");
+  const second = await s.keepAsCopy({ name: "Kept" });
+  assert.notEqual(second.recipe_id, first.recipe_id);
+  assert.deepEqual([notes((await other.open(first.recipe_id)).revision.content), notes((await other.open(second.recipe_id)).revision.content)], [[], ["note 1"]]);
+  assert.equal((await s.keepAsCopy({ name: "Kept" })).recipe_id, second.recipe_id, "asking again makes no third");
+});
+
+test("a save refused because the recipe was saved elsewhere leaves the session stale, and the way out works", async () => {
+  const { s, other, recipeId } = await saved();
+  s.edit(note(1));
+  await s.flush(); // the draft is stored before the other save, so only Save itself can notice
+  const head = await saveElsewhere(other, recipeId, "Newer");
+  assert.equal(s.state, "unsaved");
+  assert.equal(await code(s.save()), "stale-head");
+  assert.deepEqual([s.state, s.base.kind, s.base.head, notes(s.content)], ["stale", "stale", head, ["note 1"]]);
+  assert.deepEqual(await s.openCurrent({ discardUnsaved: true }), { status: "opened" });
+  assert.deepEqual([s.state, s.content.name], ["clean", "Newer"]);
+});
+
+test("a conflict doesn't stop a discard once the other draft is gone", async () => {
+  const { s, other, recipeId } = await saved();
+  const theirs = (await openRecipe(host(other), recipeId)).session;
+  theirs.edit(note(1));
+  await theirs.flush();
+  s.edit(note(2));
+  assert.equal(await s.flush(), "conflict");
+  await theirs.discard({ discardUnsaved: true });
+  assert.deepEqual(await s.discard({ discardUnsaved: true }), { status: "discarded" });
   assert.deepEqual([s.state, s.saveStatus], ["clean", "saved"]);
 });
 

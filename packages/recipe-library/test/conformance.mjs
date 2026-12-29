@@ -275,6 +275,7 @@ export function conformance(name, makeStore) {
       { ...draftOf(R1, A), recipe_id: "not-a-uuid" },
       draftOf(R1, A, content(), [step("x")], 2),
       draftOf(R1, A, content(), [step("x")], -1),
+      draftOf(R1, A, content(), [step("x")], 0.5),
       draftOf(R1, A, content(), ["not a command list"], 1),
       draftOf(R1, A, content(), [["not a command"]], 1),
       { ...draftOf(R1, A), updated_at: "" },
@@ -297,6 +298,25 @@ export function conformance(name, makeStore) {
     const next = await lib.saveDraft(draftOf(R1, B), null);
     await lib.save(rev(R1, C, [B]));
     assert.equal((await lib.openDraft(R1)).sequence, next.sequence, "a save without the draft leaves it alone");
+  });
+
+  test(`${name}: a save tried again with a draft written since removes that draft, and only that one`, async () => {
+    const lib = await library();
+    await lib.save(rev(R1, A, []));
+    await lib.save(rev(R1, B, [A]));
+    const { sequence } = await lib.saveDraft(draftOf(R1, A), null);
+    assert.equal((await lib.save(rev(R1, B, [A]), { draft: sequence + 1 })).status, "already-saved");
+    assert.equal((await lib.openDraft(R1)).sequence, sequence);
+    assert.equal((await lib.save(rev(R1, B, [A]), { draft: sequence })).status, "already-saved");
+    assert.equal(await lib.openDraft(R1), undefined);
+  });
+
+  test(`${name}: a revision opens only through its own recipe`, async () => {
+    const lib = await library();
+    await lib.save(rev(R1, A, []));
+    await lib.save(rev(R2, B, []));
+    assert.equal(await code(lib.open(R1, B)), "not-found");
+    assert.equal(await code(lib.open(R1, C)), "not-found");
   });
 
   test(`${name}: a failed save keeps its draft`, async () => {

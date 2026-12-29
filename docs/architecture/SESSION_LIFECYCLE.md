@@ -124,9 +124,11 @@ whatever was stored is offered at the next start (`recoverable(library)`).
 
 **Discarding asks first** (owner, 2026-12-29), until *Undo discard* exists.
 `discard()` returns `unsaved-work` and changes nothing while there is work that
-isn't saved or in a copy known to be stored. Ask, then call
+isn't saved or in a copy that is still in the library. Ask, then call
 `discard({ discardUnsaved: true })`. With nothing to lose it returns `discarded`
-at once, so don't ask for a clean session.
+at once, so don't ask for a clean session. If it rejects with
+`outcome-unknown`, the work is still on screen and is stored again as soon as
+storage answers; discarding again finishes it.
 
 ## 6. What the host supplies
 

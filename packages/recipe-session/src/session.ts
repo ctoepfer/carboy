@@ -520,8 +520,13 @@ function session(host: SessionHost, init: Start): RecipeSession {
 
   const atBase = () => base.kind === "saved" && same(history.content, base.content);
   const hasUnsavedWork = () => (base.kind === "saved" ? !atBase() : edited);
-  /** Unsaved work that isn't in a copy known to be stored. */
-  const wouldLose = () => hasUnsavedWork() && !(copy?.done === true && same(copy.of, history.content));
+  /** Whether there is unsaved work that isn't in a copy that is still there: it may have been deleted since. */
+  const wouldLose = async (): Promise<boolean> => {
+    if (!hasUnsavedWork()) return false;
+    if (copy?.done !== true || !same(copy.of, history.content)) return true;
+    const { recipe_id, revision_id } = copy.revision.envelope;
+    return library.open(recipe_id, revision_id).then(() => false, () => true);
+  };
   const isStale = () => base.kind === "saved" && base.head !== base.revision;
   const baseRevision = () => (base.kind === "saved" ? base.revision : null);
   const draftNow = () => {
@@ -696,7 +701,7 @@ function session(host: SessionHost, init: Start): RecipeSession {
     discard: (options = {}) =>
       during("discarding", async () => {
         await settleUnknown();
-        if (wouldLose() && options.discardUnsaved !== true) return { status: "unsaved-work" };
+        if ((await wouldLose()) && options.discardUnsaved !== true) return { status: "unsaved-work" };
         const to = isStale() ? await currentRevision(library, recipeId) : base;
         if (!(await release())) throw new LibraryError("stale-draft", "another writer has a draft of this recipe, so it wasn't removed; the unsaved work here is kept", { recipe_id: recipeId });
         reset(to);
@@ -705,7 +710,7 @@ function session(host: SessionHost, init: Start): RecipeSession {
     openCurrent: (options = {}) =>
       during("discarding", async () => {
         await settleUnknown();
-        if (wouldLose() && options.discardUnsaved !== true) return { status: "unsaved-work" };
+        if ((await wouldLose()) && options.discardUnsaved !== true) return { status: "unsaved-work" };
         const to = await currentRevision(library, recipeId);
         if (!(await release())) return { status: "draft-found" };
         reset(to);
@@ -748,7 +753,8 @@ function session(host: SessionHost, init: Start): RecipeSession {
       if (phase === "closed") return { status: "closed" };
       return during("closing", async () => {
         await settle();
-        if ((phase as SessionPhase) !== "closed" && autosave.status !== "saved" && wouldLose()) return { status: "unsaved-work", saveStatus: autosave.status };
+        const lost = autosave.status !== "saved" && (await wouldLose());
+        if ((phase as SessionPhase) !== "closed" && lost) return { status: "unsaved-work", saveStatus: autosave.status };
         if ((phase as SessionPhase) !== "closed") markClosed();
         return { status: "closed" };
       });
