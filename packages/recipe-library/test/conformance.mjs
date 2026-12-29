@@ -3,9 +3,10 @@
 // store; makeStore.faulty(op) gives one whose transaction fails at that step.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createRevision, validateContent } from "@carboy/recipe-core";
+import { canonicalSha256, createRevision, validateContent } from "@carboy/recipe-core";
 import { writeNative } from "@carboy/recipe-format";
-import { LibraryError, createLibrary } from "../dist/index.js";
+import { readFileSync } from "node:fs";
+import { DRAFT_BACKUP_EXTENSION, DRAFT_BACKUP_FORMAT, DRAFT_BACKUP_MEDIA_TYPE, DRAFT_BACKUP_VERSION, LibraryError, createLibrary, readDraftBackup } from "../dist/index.js";
 
 export const U = (n) => `0192f3a0-0000-7000-8000-${String(n).padStart(12, "0")}`;
 export const AT = "2026-11-06T00:00:00.000Z";
@@ -23,6 +24,14 @@ const code = async (promise) => {
     return e.code;
   }
   return "no error";
+};
+
+const sample = (file) => readFileSync(new URL(`../../../fixtures/draft-backup/${file}.recipedraft`, import.meta.url), "utf8");
+/** A backup changed by `change` and given a matching checksum, as a tool or an attacker could. */
+const forged = (text, change) => {
+  const { checksum, ...body } = JSON.parse(text);
+  change(body);
+  return JSON.stringify({ ...body, checksum: canonicalSha256(body) });
 };
 
 export function conformance(name, makeStore) {
@@ -362,6 +371,160 @@ export function conformance(name, makeStore) {
     assert.equal(await row(), before, "byte for byte");
     await lib.discardDraft(R1, sequence);
     assert.equal(await row(), undefined);
+  });
+
+  // Draft backups (DRAFT_BACKUP.md).
+  const row = (store, id = R1) => store.transaction((tx) => tx.getDraft(id));
+  const same = (a, b) => assert.deepEqual({ ...a, sequence: 0 }, { ...b, sequence: 0 });
+  const put = (store, change) => store.transaction(async (tx) => { const { sequence: _, ...r } = await tx.getDraft(R1); return tx.putDraft({ ...r, ...change }); });
+  const reason = async (p) => { try { await p; } catch (e) { return `${e.code} ${e.details?.reason}`; } return "no error"; };
+
+  test(`${name}: a newer version's draft is backed up unread, and refused by restore until a version that reads it`, async () => {
+    const store = await makeStore();
+    const lib = createLibrary(store);
+    await lib.save(rev(R1, A, []));
+    const plain = (await lib.saveDraft(draftOf(R1, A), null)).sequence;
+    const readable = await row(store);
+    const sequence = await put(store, { schema_version: "0.99", content: '{  "future": 1.50, "麦": "\\ud83c\\udf7a" }', history: "[[{\"op\":\"future_op\"}]]\n" });
+    const stored = await row(store);
+    assert.equal(await code(lib.backupDraft(R1, plain)), "stale-draft", "never of another draft than the one asked about");
+    const text = await lib.backupDraft(R1, sequence);
+    assert.deepEqual(await row(store), stored, "a backup changes nothing");
+    same(readDraftBackup(text).draft, stored);
+    assert.equal(readDraftBackup(text).newerSchema, "0.99");
+    await lib.discardDraft(R1, sequence);
+    assert.equal(await reason(lib.restoreDraft(text)), "unreadable-draft newer-schema");
+    assert.equal(await row(store), undefined);
+    // The version that reads it: the same file with a schema this one knows.
+    const known = forged(text, (b) => Object.assign(b.draft, { schema_version: "0.3", name: readable.name, content: readable.content, history: readable.history }));
+    assert.equal((await lib.restoreDraft(known)).status, "restored");
+    same(await row(store), readable);
+  });
+
+  test(`${name}: restoring never replaces unsaved work or a saved recipe, and doing it twice is harmless`, async () => {
+    const store = await makeStore();
+    const lib = createLibrary(store);
+    await lib.save(rev(R1, A, []));
+    const text = await lib.backupDraft(R1, (await lib.saveDraft(draftOf(R1, A), null)).sequence);
+    const first = await lib.restoreDraft(text);
+    assert.equal(first.status, "already-restored", "the same draft is still there");
+    const edited = await lib.saveDraft(draftOf(R1, A, content("Later work")), first.sequence);
+    const later = await row(store);
+    assert.equal(await code(lib.restoreDraft(text)), "draft-exists");
+    assert.deepEqual(await row(store), later);
+    await lib.discardDraft(R1, edited.sequence);
+    await lib.save(rev(R1, B, [A], content("Saved since")));
+    const back = await lib.restoreDraft(text);
+    assert.deepEqual([back.status, back.head], ["restored", B], "stale, like any draft of an older revision");
+    assert.deepEqual(await lib.restoreDraft(text), { status: "already-restored", sequence: back.sequence, head: B });
+    assert.equal((await lib.open(R1)).revision.content.name, "Saved since");
+    assert.equal((await lib.revisions(R1)).length, 2);
+    await lib.remove(R1, AT);
+    assert.equal(await code(lib.restoreDraft(text)), "recipe-deleted");
+    assert.equal(await code(lib.backupDraft(R1, back.sequence)), "recipe-deleted");
+
+    const other = createLibrary(await makeStore());
+    assert.equal(await code(other.restoreDraft(text)), "not-found", "no such recipe there");
+    await other.save(rev(R1, C, []));
+    assert.equal(await code(other.restoreDraft(text)), "not-found", "nor the revision it starts from");
+    assert.deepEqual(await other.drafts(), []);
+
+    // The refused file stays good: it restores once its recipe is there again, and not after a purge.
+    const third = createLibrary(await makeStore());
+    assert.equal(await code(third.restoreDraft(text)), "not-found");
+    await third.save(rev(R1, A, []));
+    assert.equal((await third.restoreDraft(text)).status, "restored");
+    await third.remove(R1, AT);
+    await third.purge(R1);
+    assert.equal(await code(third.restoreDraft(text)), "not-found");
+  });
+
+  test(`${name}: any change to a backup is noticed, and nothing is stored`, async () => {
+    const store = await makeStore();
+    const lib = createLibrary(store);
+    const good = await lib.backupDraft(R1, (await lib.saveDraft(draftOf(R1, null), null)).sequence);
+    await lib.discardDraft(R1, (await row(store)).sequence);
+    const cases = [
+      ["invalid-backup not-a-backup", ["", "hello", good.slice(0, -40), "[]", "null", "{}", writeNative(rev(R1, A, []))]],
+      ["invalid-backup newer-format", [forged(good, (b) => { b.format_version = DRAFT_BACKUP_VERSION + 1; b.anything = 1; })]],
+      ["invalid-backup damaged", [good.replace("Pale ale, draft", "Pale ale, Draft"), good.replace(/sha256:./, "sha256:g"), good.replace(/"checksum":"[^"]*",/, "")]],
+      ["invalid-backup malformed", [
+        forged(good, (b) => { b.format_version = "1"; }), forged(good, (b) => { b.format_version = 0; }), forged(good, (b) => { b.extra = 1; }),
+        forged(good, (b) => { delete b.draft; }), forged(good, (b) => { b.draft.extra = 1; }), forged(good, (b) => { delete b.draft.history; }),
+        forged(good, (b) => { b.draft.content = {}; }), forged(good, (b) => { b.draft.applied = "1"; }), forged(good, (b) => { b.draft.base_revision = 1; }),
+        good.replace('"format":', '"format":"recipe-draft-backup","format":'),
+      ]],
+      ["invalid-backup invalid-draft", [
+        forged(good, (b) => { b.draft.content = "{}"; }), forged(good, (b) => { b.draft.content = "not json"; }), forged(good, (b) => { b.draft.recipe_id = "x"; }),
+        forged(good, (b) => { b.draft.base_revision = "x"; }), forged(good, (b) => { b.draft.schema_version = "?"; }), forged(good, (b) => { b.draft.updated_at = ""; }),
+        forged(good, (b) => { b.draft.content = b.draft.content.replace("{", '{"name":"Twice",'); }),
+      ]],
+    ];
+    for (const [expected, texts] of cases) for (const text of texts) assert.equal(await reason(lib.restoreDraft(text)), expected, text.slice(0, 300));
+    assert.deepEqual(await lib.drafts(), []);
+    await lib.restoreDraft(forged(good, (b) => { b.draft.name = "Shown, but not what is inside"; }));
+    assert.deepEqual((await lib.drafts()).map((d) => d.name), ["Pale ale, draft"], "the list shows the recipe's own name");
+    await lib.discardDraft(R1, (await row(store)).sequence);
+    assert.equal((await lib.restoreDraft(JSON.stringify(JSON.parse(good), null, 2))).status, "restored", "only the layout changed");
+  });
+
+  test(`${name}: a damaged draft is backed up as it is; restored, it gives back what was still readable`, async () => {
+    const store = await makeStore();
+    const lib = createLibrary(store);
+    await lib.save(rev(R1, A, []));
+    await lib.saveDraft(draftOf(R1, A, content("Precious")), null);
+    let sequence = await put(store, { history: "[[{", applied: 7 });
+    const stored = await row(store);
+    const text = await lib.backupDraft(R1, sequence);
+    await lib.discardDraft(R1, sequence);
+    sequence = (await lib.restoreDraft(text)).sequence;
+    same(await row(store), stored);
+    assert.equal(await code(lib.openDraft(R1)), "unreadable-draft");
+    assert.equal((await lib.openDraftContent(R1)).content.name, "Precious");
+    sequence = await put(store, { content: "{ cut sho" });
+    const cut = await lib.backupDraft(R1, sequence);
+    assert.equal(readDraftBackup(cut).draft.content, "{ cut sho");
+    await lib.discardDraft(R1, sequence);
+    assert.equal(await reason(lib.restoreDraft(cut)), "invalid-backup invalid-draft");
+  });
+
+  test(`${name}: whatever text a draft holds, its backup restores the same work, and trying again is harmless`, async () => {
+    // Node's SQLite cuts stored text at a NUL, which a recipe's name may hold.
+    for (const text of ["a\u0000b", "\u0001", "\ufeffa", "a\u2028b", '"\\', "e\u0301", "\ud83c\udf7a", "__proto__", "x".repeat(20_000)]) {
+      const lib = createLibrary(await makeStore());
+      const { sequence } = await lib.saveDraft(draftOf(R1, null, content(text), [step(text)]), null);
+      const before = await lib.openDraft(R1);
+      const file = await lib.backupDraft(R1, sequence);
+      assert.equal((await lib.restoreDraft(file)).status, "already-restored", JSON.stringify(text.slice(0, 20)));
+      await lib.discardDraft(R1, sequence);
+      const back = await lib.restoreDraft(file);
+      assert.deepEqual({ ...(await lib.openDraft(R1)), sequence: 0 }, { ...before, sequence: 0 });
+      assert.equal((await lib.restoreDraft(file)).sequence, back.sequence);
+    }
+  });
+
+  test(`${name}: a failed restore leaves nothing behind`, async () => {
+    const good = sample("v1-never-saved");
+    const lib = createLibrary(await makeStore.faulty("putDraft"));
+    await assert.rejects(lib.restoreDraft(good), /injected/);
+    assert.deepEqual(await lib.drafts(), []);
+  });
+
+  test(`${name}: a backup's permanent names say what it holds, never the codename (NAMING rules 2 and 3)`, async () => {
+    const names = [DRAFT_BACKUP_EXTENSION, DRAFT_BACKUP_MEDIA_TYPE, DRAFT_BACKUP_FORMAT];
+    assert.deepEqual(names, [".recipedraft", "application/vnd.recipe-draft+json", "recipe-draft-backup"]);
+    for (const text of [...names, sample("v1-never-saved")]) assert.doesNotMatch(text, /carboy/i);
+  });
+
+  test(`${name}: format 1 files stay readable, and are written byte for byte the same`, async () => {
+    const store = await makeStore();
+    const lib = createLibrary(store);
+    const text = sample("v1-never-saved");
+    const { sequence } = await lib.restoreDraft(text);
+    const d = await lib.openDraft(U(501));
+    assert.deepEqual([d.content.name, d.history.length, d.applied, d.head], ["Bière de garde 麦", 2, 1, null]);
+    assert.equal(await lib.backupDraft(U(501), sequence), text);
+    assert.equal(await reason(lib.restoreDraft(sample("v1-newer-schema"))), "unreadable-draft newer-schema");
   });
 
   test(`${name}: drafts lists unsaved work for recovery, without content, deterministically`, async () => {

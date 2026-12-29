@@ -1,5 +1,6 @@
 export { LibraryError } from "./contract.js";
-export type { Draft, DraftContent, DraftRow, DraftSummary, StoredDraft, LibraryErrorCode, LibraryStore, RecipeRepository, RecipeRow, RecipeSummary, RevisionRow, RevisionSummary, SaveResult, StoreTransaction } from "./contract.js";
+export type { Draft, DraftBackup, DraftContent, DraftRow, DraftSummary, StoredDraft, LibraryErrorCode, LibraryStore, RecipeRepository, RecipeRow, RecipeSummary, RevisionRow, RevisionSummary, SaveResult, StoreTransaction } from "./contract.js";
+export { DRAFT_BACKUP_EXTENSION, DRAFT_BACKUP_FORMAT, DRAFT_BACKUP_MEDIA_TYPE, DRAFT_BACKUP_VERSION, readDraftBackup } from "./backup.js";
 export { createLibrary } from "./library.js";
 export { memoryStore } from "./memory.js";
 export { LIBRARY_MIGRATIONS, openSqliteStore } from "./sqlite.js";

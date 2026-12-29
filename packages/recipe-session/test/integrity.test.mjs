@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { canonicalize, contentHash, createRevision } from "@carboy/recipe-core";
 import { createLibrary, memoryStore } from "@carboy/recipe-library";
-import { newRecipe, openRecipe, recoverable } from "../dist/index.js";
+import { newRecipe, openRecipe, recoverable, restoreBackup } from "../dist/index.js";
 import { faulty } from "./faults.mjs";
 import { host } from "./helpers.mjs";
 
@@ -697,4 +697,68 @@ test("a draft that appears while a recipe is being opened is never offered as so
   assert.equal(o.status, "opened");
   o.session.edit(note(2));
   assert.equal(await o.session.flush(), "conflict", "and the other work isn't overwritten");
+});
+
+// ---- draft backups
+
+test("a newer version's draft can be backed up from the offer, declined, and restored in the version that reads it", async () => {
+  const { s, h, store, other, recipeId } = await saved();
+  s.edit(rename("Unsaved idea"));
+  s.edit(note(1));
+  await s.close();
+  const change = (c) => store.transaction(async (tx) => { const { sequence: _, ...row } = await tx.getDraft(recipeId); await tx.putDraft({ ...row, ...c }); });
+  const readable = await (await openRecipe(h, recipeId)).backup();
+  await change({ schema_version: "0.99" });
+  const offer = await openRecipe(h, recipeId);
+  assert.equal(offer.draft.newerSchema, "0.99");
+  const text = await offer.backup();
+  assert.equal(await offer.backup(), text, "as often as asked");
+  assert.equal((await recoverable(other)).length, 1);
+  const { session } = await offer.discard({ discardUnsaved: true });
+  session.edit(rename("Edited meanwhile"));
+  assert.equal((await session.save()).status, "saved", "this version can edit the recipe again");
+  assert.equal(await code(restoreBackup(h, text)), "unreadable-draft", "not in this version");
+
+  // The same draft at a schema this version reads: stale by now, with its undo, and the newer save untouched.
+  const back = await restoreBackup(h, readable);
+  assert.deepEqual([back.status, back.draft.stale, back.draft.name], ["draft-found", true, "Unsaved idea"]);
+  assert.equal(session.phase, "closed");
+  const r = await back.resume();
+  assert.deepEqual([notes(r.content), r.state, r.undo(), r.undo(), r.content.name], [["note 1"], "stale", true, true, "Saved"]);
+  assert.equal((await other.open(recipeId)).revision.content.name, "Edited meanwhile");
+});
+
+test("restoring a backup never costs the unsaved work of an open session, here or in another window", async () => {
+  const { s, h, other, recipeId } = await saved();
+  s.edit(note(1));
+  await s.close();
+  const offer = await openRecipe(h, recipeId);
+  const text = await offer.backup();
+  const { session } = await offer.discard({ discardUnsaved: true });
+  session.edit(note(2), { field: "f" }); // typed, not stored yet
+  assert.equal(await code(restoreBackup(h, "{}")), "invalid-backup");
+  assert.equal(session.phase, "open", "a bad file closes nothing");
+  assert.equal(await code(restoreBackup(h, text)), "draft-exists");
+  const again = await openRecipe(h, recipeId);
+  const mine = await again.resume();
+  assert.deepEqual(notes(mine.content), ["note 2"]);
+  await mine.discard({ discardUnsaved: true });
+  // Another window restores while this one is open and clean: this one's next edit is a conflict, not an overwrite.
+  assert.equal((await restoreBackup(host(other), text)).status, "draft-found");
+  mine.edit(note(3));
+  assert.equal(await mine.flush(), "conflict");
+  assert.deepEqual(notes((await other.openDraft(recipeId)).content), ["note 1"]);
+});
+
+test("a restore whose reply was lost can be tried again", async () => {
+  const { s, h, w, other, recipeId } = await saved();
+  s.edit(note(1));
+  await s.close();
+  const offer = await openRecipe(h, recipeId);
+  const text = await offer.backup();
+  await offer.discard({ discardUnsaved: true });
+  w.plan.push("after");
+  await assert.rejects(restoreBackup(h, text), /reply lost/);
+  assert.equal((await restoreBackup(h, text)).status, "draft-found");
+  assert.equal((await recoverable(other)).length, 1);
 });

@@ -22,6 +22,10 @@ export type LibraryErrorCode =
   | "durability-not-met"
   | "invalid-draft"
   | "unreadable-draft"
+  /** Not a draft backup this version can restore; `details.reason` says why. */
+  | "invalid-backup"
+  /** The recipe has other unsaved work, which restoring a backup never replaces. */
+  | "draft-exists"
   /** The draft was replaced or removed by another writer. */
   | "stale-draft"
   /** The recipe changed between choosing Save and saving; save again. */
@@ -138,6 +142,18 @@ export interface RecipeRepository {
   openDraftContent(recipeId: string): Promise<DraftContent | undefined>;
   /** Every draft, for recovery after a crash, without loading content or history. */
   drafts(): Promise<DraftSummary[]>;
+  /**
+   * The draft at that sequence as the text of a backup file (DRAFT_BACKUP.md),
+   * exactly as stored, readable by this version or not. Changes nothing.
+   */
+  backupDraft(recipeId: string, sequence: number): Promise<string>;
+  /**
+   * Put a backup's draft back, exactly as it was stored. Never replaces
+   * anything: `draft-exists` if the recipe has other unsaved work. The revision
+   * it starts from must be in the library. A draft from a newer version isn't
+   * restored here (`unreadable-draft`), nor is anything invalid (`invalid-backup`).
+   */
+  restoreDraft(text: string): Promise<{ readonly status: "restored" | "already-restored"; readonly sequence: number; readonly head: string | null }>;
   /** Removes the draft at that sequence, readable or not. The user's explicit choice only. */
   discardDraft(recipeId: string, sequence: number): Promise<void>;
   /** The head, or a named revision. Damage is reported, never repaired. */
@@ -197,6 +213,13 @@ export interface DraftRow {
   readonly history: string;
   readonly applied: number;
   readonly updated_at: string;
+}
+
+/** A draft backup file, checked but not interpreted. */
+export interface DraftBackup {
+  readonly draft: Omit<DraftRow, "sequence">;
+  /** The draft's schema version, when it is newer than this version reads: it can't be restored here. */
+  readonly newerSchema?: string;
 }
 
 export interface LibraryStore {

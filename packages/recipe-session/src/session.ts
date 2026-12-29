@@ -1,6 +1,6 @@
 import { SCHEMA_VERSION, canonicalize, createRevision, requiredSchemaVersion, type Content, type Json, type Revision, type SchemaUse } from "@carboy/recipe-core";
 import { applyCommands, createUndoHistory, emptyTemplate, type Diagnostic, type HistoryState, type UndoHistory } from "@carboy/editor-commands";
-import { LibraryError, createAutosave, notifyObserver, type AutosaveStatus, type DraftContent, type DraftSummary, type RecipeRepository, type SaveResult, type StoredDraft } from "@carboy/recipe-library";
+import { LibraryError, createAutosave, notifyObserver, readDraftBackup, type AutosaveStatus, type DraftContent, type DraftSummary, type RecipeRepository, type SaveResult, type StoredDraft } from "@carboy/recipe-library";
 
 // One open recipe's editing session (Phase 3: unsaved-draft behaviour and
 // crash recovery). Headless: a UI binds to it, whichever framework is chosen.
@@ -223,6 +223,11 @@ export type OpenResult =
        * nothing changes, and the offer can still be answered.
        */
       discard(options?: { readonly discardUnsaved?: boolean }): Promise<OpenResult | DiscardOutcome>;
+      /**
+       * The draft as the text of a backup file, exactly as stored, readable or
+       * not (DRAFT_BACKUP.md). Changes nothing and doesn't use up the offer.
+       */
+      backup(): Promise<string>;
     };
 
 export interface DraftOffer {
@@ -302,6 +307,19 @@ async function openNow(host: SessionHost, recipeId: string): Promise<OpenResult>
     return { status: "opened", session: session(host, { recipeId, base, history: createUndoHistory({ start: base.content, entries: [], applied: 0 }), began: base.content, sequence: null }) };
   }
   return offerDraft(host, recipeId, found);
+}
+
+/**
+ * Put a draft backup back and open its recipe, which offers the draft. Like
+ * openRecipe, it closes the recipe's earlier session first. The file is checked
+ * before that. Never replaces unsaved work: `draft-exists`.
+ */
+export async function restoreBackup(host: SessionHost, text: string): Promise<OpenResult> {
+  const { recipe_id } = readDraftBackup(text).draft;
+  return exclusive(host.library, recipe_id, async () => {
+    await host.library.restoreDraft(text);
+    return openNow(host, recipe_id);
+  });
 }
 
 /** The recipe's current revision, which must be editable. */
@@ -427,6 +445,7 @@ function offerDraft(host: SessionHost, recipeId: string, found: Found): OpenResu
   return {
     status: "draft-found",
     draft,
+    backup: () => library.backupDraft(recipeId, summary.sequence),
     resume: () =>
       answer(async () => {
         if (found.kind !== "whole") throw refuse();

@@ -1,5 +1,6 @@
+import { newerSchema, readDraftBackup, sameDraft, writeDraftBackup } from "./backup.js";
 import { SCHEMA_VERSION, checkSchemaVersion, isUuid, unsavableContentIssues, validateContent, type Content, type Json, type Revision } from "@carboy/recipe-core";
-import { readNative, writeNative, type ReadResult } from "@carboy/recipe-format";
+import { duplicateMembers, readNative, writeNative, type ReadResult } from "@carboy/recipe-format";
 import { LibraryError, type Draft, type DraftContent, type DraftRow, type DraftSummary, type LibraryStore, type RecipeRepository, type RecipeRow, type RecipeSummary, type RevisionRow, type RevisionSummary, type SaveResult, type StoredDraft, type StoreTransaction } from "./contract.js";
 
 // Every rule of the repository contract, once, above any store. Revisions are
@@ -110,16 +111,25 @@ export function createLibrary(store: LibraryStore): RecipeRepository {
           throw new LibraryError("stale-draft", "the draft changed since it was read; reopen it before writing", { recipe_id: row.recipe_id, sequence: prior?.sequence ?? null, replaces });
         }
         refuseNewer(prior);
-        const recipe = await tx.getRecipe(row.recipe_id);
-        if (row.base_revision === null) {
-          if (recipe) throw new LibraryError("recipe-exists", "this recipe is saved; its draft starts from one of its revisions", { recipe_id: row.recipe_id });
-        } else {
-          if (!recipe) throw new LibraryError("not-found", "no such recipe", { recipe_id: row.recipe_id });
-          if (recipe.deleted_at !== null) throw new LibraryError("recipe-deleted", "this recipe is deleted; restore it first", { recipe_id: row.recipe_id });
-          const base = await tx.getRevision(row.base_revision);
-          if (!base || base.recipe_id !== row.recipe_id) throw new LibraryError("not-found", "the draft's base revision isn't in this recipe", { base_revision: row.base_revision });
-        }
-        return { sequence: await tx.putDraft(row), head: recipe?.head ?? null };
+        const head = await headUnder(tx, row);
+        return { sequence: await tx.putDraft(row), head };
+      });
+    },
+
+    async backupDraft(recipeId: string, sequence: number): Promise<string> {
+      const found = await findDraft(recipeId);
+      return writeDraftBackup(at(found?.row, recipeId, sequence));
+    },
+
+    async restoreDraft(text: string): Promise<{ readonly status: "restored" | "already-restored"; readonly sequence: number; readonly head: string | null }> {
+      const row = restorable(text);
+      return store.transaction(async (tx) => {
+        const head = await headUnder(tx, row);
+        const prior = await tx.getDraft(row.recipe_id);
+        if (prior && !sameDraft({ ...prior, name: row.name }, row)) throw new LibraryError("draft-exists", "this recipe already has unsaved work, which a backup never replaces; save or discard it first", { recipe_id: row.recipe_id, sequence: prior.sequence });
+        // The same draft again: an earlier attempt that committed.
+        if (prior) return { status: "already-restored", sequence: prior.sequence, head };
+        return { status: "restored", sequence: await tx.putDraft(row), head };
       });
     },
 
@@ -185,7 +195,10 @@ async function existing(tx: StoreTransaction, recipeId: string): Promise<RecipeR
 
 /** The recipe's draft, which must be at `sequence`. */
 async function current(tx: StoreTransaction, recipeId: string, sequence: number): Promise<DraftRow> {
-  const row = await tx.getDraft(recipeId);
+  return at(await tx.getDraft(recipeId), recipeId, sequence);
+}
+
+function at(row: DraftRow | undefined, recipeId: string, sequence: number): DraftRow {
   if (!row) throw new LibraryError("not-found", "this recipe has no draft", { recipe_id: recipeId });
   if (row.sequence !== sequence) throw new LibraryError("stale-draft", "the draft changed since it was read; reopen it first", { recipe_id: recipeId, sequence: row.sequence, expected: sequence });
   return row;
@@ -198,6 +211,53 @@ async function current(tx: StoreTransaction, recipeId: string, sequence: number)
  */
 function refuseNewer(row: DraftRow | undefined): void {
   if (row && newerSchema(row.schema_version)) throw newerDraft(row);
+}
+
+/** The head of the recipe a draft is about to be written for, which must hold the revision the draft starts from. */
+async function headUnder(tx: StoreTransaction, row: Pick<DraftRow, "recipe_id" | "base_revision">): Promise<string | null> {
+  const recipe = await tx.getRecipe(row.recipe_id);
+  if (row.base_revision === null) {
+    if (recipe) throw new LibraryError("recipe-exists", "this recipe is saved; its draft starts from one of its revisions", { recipe_id: row.recipe_id });
+    return null;
+  }
+  if (!recipe) throw new LibraryError("not-found", "no such recipe", { recipe_id: row.recipe_id });
+  if (recipe.deleted_at !== null) throw new LibraryError("recipe-deleted", "this recipe is deleted; restore it first", { recipe_id: row.recipe_id });
+  const base = await tx.getRevision(row.base_revision);
+  if (!base || base.recipe_id !== row.recipe_id) throw new LibraryError("not-found", "the draft's base revision isn't in this recipe", { base_revision: row.base_revision });
+  return recipe.head;
+}
+
+/**
+ * The row a backup holds, exactly as it was stored, if this version can recover
+ * at least its content. Damaged undo history comes back as it was: it is
+ * offered without undo, like any such draft.
+ */
+function restorable(text: string): Omit<DraftRow, "sequence"> {
+  const { draft, newerSchema: newer } = readDraftBackup(text);
+  const { recipe_id, schema_version } = draft;
+  if (newer !== undefined) {
+    throw new LibraryError("unreadable-draft", `the backup holds a draft at schema ${newer}, newer than this version reads; keep the file and restore it in a version that reads ${newer}`, { recipe_id, reason: "newer-schema", schema_version, supported: `${SCHEMA_VERSION.major}.${SCHEMA_VERSION.minor}` });
+  }
+  const refuse = (issues: Json) => new LibraryError("invalid-backup", "the draft in the backup isn't valid, so it wasn't restored; keep the file", { reason: "invalid-draft", recipe_id, issues });
+  let read: StoredDraft;
+  try {
+    read = readDraft({ ...draft, history_start: draft.content, history: "[]", applied: 0, sequence: 0 }, null);
+  } catch (e) {
+    if (e instanceof LibraryError) throw refuse(e.details?.["issues"] ?? e.message);
+    throw e;
+  }
+  for (const part of [draft.content, draft.history_start, draft.history]) if (isJson(part) && duplicateMembers(part).length > 0) throw refuse(["a member name appears twice"]);
+  // The stored name is a label taken from the content, so it is taken again: a store may have cut it (at a NUL), and a file may say anything.
+  return { ...draft, name: nameOf(read.content) };
+}
+
+function isJson(text: string): boolean {
+  try {
+    JSON.parse(text);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** What's wrong with a draft, or nothing. Checked on every write and every read. */
@@ -221,6 +281,7 @@ function draftIssues(d: Draft): string[] {
   return out;
 }
 
+const nameOf = (content: Content): string => String((content as { name?: unknown }).name ?? "");
 const isRecord = (v: unknown): boolean => typeof v === "object" && v !== null && !Array.isArray(v);
 
 function draftRow(d: Draft): Omit<DraftRow, "sequence"> {
@@ -230,22 +291,13 @@ function draftRow(d: Draft): Omit<DraftRow, "sequence"> {
     recipe_id: d.recipe_id,
     base_revision: d.base_revision,
     schema_version: d.schema_version,
-    name: String((d.content as { name?: unknown }).name ?? ""),
+    name: nameOf(d.content),
     content: JSON.stringify(d.content),
     history_start: JSON.stringify(d.history_start),
     history: JSON.stringify(d.history),
     applied: d.applied,
     updated_at: d.updated_at,
   };
-}
-
-/** A schema version newer than this build reads, or null. */
-function newerSchema(version: string): string | null {
-  const m = /^(0|[1-9]\d*)\.(0|[1-9]\d*)$/.exec(version);
-  if (!m) return null;
-  const major = Number(m[1]);
-  const minor = Number(m[2]);
-  return major > SCHEMA_VERSION.major || (major === SCHEMA_VERSION.major && minor > SCHEMA_VERSION.minor) ? version : null;
 }
 
 function newerDraft(r: DraftRow): LibraryError {

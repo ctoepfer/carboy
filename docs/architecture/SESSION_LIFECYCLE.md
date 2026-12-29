@@ -1,7 +1,7 @@
 # Session lifecycle and persistence contract, for UI authors
 
 - Status: **implemented and tested headless** (Phase 3, D-048 to D-050). No UI
-  uses it yet. The draft backup in §7 is approved and comes in its own change
+  uses it yet. Neither is the draft backup in §7
 - Date: 2026-12-29
 - Decision owner: Charles Toepfer
 - Code: [`packages/recipe-session/`](../../packages/recipe-session/),
@@ -79,8 +79,8 @@ copy of the work.
 |---|---|
 | no `unreadable` | *Continue* → `resume()`; *Discard* → `discard()` |
 | `contentOnly` | *Continue without undo history* → `recoverContent()`; *Discard* |
-| `newerSchema` | Say which version is needed, and that the draft is kept as it is. *Leave it* (call nothing) comes first; *Discard* is permanent and needs a warning |
-| other `unreadable` | *Leave it*, or *Discard* |
+| `newerSchema` | Say which version is needed, and that the draft is kept as it is. *Leave it* (call nothing) comes first; then *Save a copy of the draft…* → `backup()`; *Discard* is permanent and needs a warning (§7) |
+| other `unreadable` | *Leave it*, *Save a copy of the draft…*, or *Discard* |
 | `stale` as well | Say the recipe was saved elsewhere since; after continuing, see §5 |
 
 A draft is unsaved work, so `discard()` on an offer returns `unsaved-work` until
@@ -144,41 +144,28 @@ Codes and outcomes are for programs; the words come from the message catalog
 (U8). Undo and redo last as long as the session. Undoing back to the saved
 recipe removes the draft, so closing then drops redo.
 
-## 7. Drafts from a newer version, and a proposed backup
+## 7. Drafts from a newer version, and draft backups
 
-**Now:** a draft written at a schema this version doesn't know is never
-interpreted, replaced or changed. The library refuses a draft write over it and
-a save that would remove it, and deleting and restoring the recipe leaves it
-byte for byte as it was. A readable draft *based on* a newer version's revision
-can't be resumed here either. Both are offered again each time, until the recipe
-is opened in a version that reads them. Only `discardDraft`, or purging the
-recipe, removes them.
+A draft written at a schema this version doesn't know is never interpreted,
+replaced or changed. The library refuses a draft write over it and a save that
+would remove it, and deleting and restoring the recipe leaves it byte for byte as
+it was. A readable draft *based on* a newer version's revision can't be resumed
+here either. Both are offered again each time, until the recipe is opened in a
+version that reads them. Only `discardDraft`, or purging the recipe, removes them.
 
-**The gap:** leaving it means this version can't edit that recipe, and the only
-other action is permanent.
+While such a draft is there, this version can't edit the recipe. So that the way
+out isn't only a permanent one, offer a backup (owner, 2026-12-29):
 
-**Approved 2026-12-29, not in this change: *Save a copy of the draft…*.** Write the stored
-draft to a file without looking inside it; a version that reads it restores it.
+1. *Save a copy of the draft…* → `offer.backup()` gives the text of a
+   `.recipedraft` file. Say that it isn't encrypted, includes undo
+   history, and can only be restored while this recipe is in the library.
+2. Confirm the file was written: read it back through `readDraftBackup`.
+3. *Discard permanently…* → ask, then `discard({ discardUnsaved: true })`. **The
+   backup is offered, not required.** Without one, say plainly that the unsaved
+   work will be gone and can't be recovered.
+4. Later, in a version that reads it: `restoreBackup(host, text)` returns
+   `draft-found`, or refuses and changes nothing.
 
-| Question | Proposal |
-|---|---|
-| What is in the file | The stored row's fields as one text, exactly as stored, with a format name, a format version and a checksum. This version reads only the recipe, name, time and schema version, for the label |
-| Restoring | Through the ordinary draft write, so it is validated. It never replaces a draft that is there, and is refused if its base revision isn't in the library. If the recipe has moved on, it is an ordinary stale draft |
-| Removing the original | Still a separate, explicit *Discard*, offered after the file is confirmed written |
-| Which drafts | Any that can't be resumed here, damaged ones too |
-| Privacy | The file holds the recipe's text and undo history in the clear. Say so |
-
-*Tried on both stores:* a draft stamped 0.99, with unusual spacing and
-non-ASCII text, was written to a file, discarded, and restored byte for byte;
-the recipe was editable in between; and a library that reads its schema resumed
-it with undo.
-
-*Alternatives:*
-
-- *Set it aside inside the library* and let this version edit. It needs a new
-  table, and the user can't see or move it. It could follow later.
-- *Back up the whole library file.* It keeps everything, but restoring one draft
-  would mean replacing all recipes.
-
-**Decided (owner, 2026-12-29, D-050):** the backup is added, in its own change,
-and is offered but not required before discarding a newer version's draft.
+`backup()` works on every offer, damaged drafts included, and doesn't use it up.
+The file format, its guarantees and every restore outcome are in
+[DRAFT_BACKUP.md](DRAFT_BACKUP.md).
