@@ -125,6 +125,33 @@ test("an explicit save tries a failed draft write again", async () => {
 
 // ---- back to what is saved
 
+test("the status isn't `saved` from the moment an edit is applied until it is stored", async () => {
+  const { s } = await saved();
+  s.edit(note(1));
+  assert.notEqual(s.saveStatus, "saved");
+  await s.flush();
+  assert.equal(s.saveStatus, "saved");
+  s.edit(rename("Typed"), { field: "name" });
+  assert.equal(s.saveStatus, "pending");
+});
+
+test("asking for a retry or a flush while a discard runs can't bring the draft back", async () => {
+  const { s, h, other } = await saved();
+  s.edit(note(1));
+  await s.flush();
+  let release;
+  const real = h.library.discardDraft;
+  h.library.discardDraft = async (...a) => { await new Promise((r) => (release = r)); return real(...a); };
+  const discarding = s.discard();
+  while (!release) await settle();
+  const asked = [s.retry(), s.flush()];
+  release();
+  await Promise.all([discarding, ...asked]);
+  assert.deepEqual([s.state, s.saveStatus, await recoverable(other)], ["clean", "saved", []]);
+  s.edit(note(2));
+  assert.equal((await s.save()).status, "saved");
+});
+
 test("undoing back to the saved recipe removes the draft and keeps redo; redoing brings the draft back", async () => {
   const { s, h, other, recipeId } = await saved();
   s.edit(note(1));
