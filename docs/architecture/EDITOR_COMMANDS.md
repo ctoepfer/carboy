@@ -93,7 +93,9 @@ Rules:
    The first failure rejects the whole list (C2), and the diagnostic names
    the failing command by index.
 3. Validate the complete result (references, topology, stage semantics,
-   beverage rules). Intermediate states inside one list may be invalid; only
+   beverage rules, and the rules a revision must meet to be saved, so an edit
+   that is applied can always be saved: text cut in the middle of a surrogate
+   pair is refused, for example). Intermediate states inside one list may be invalid; only
    the result counts. So "replace the only yeast" is `add_ingredient`,
    `add_addition`, `remove_addition`, `remove_ingredient` in one list,
    where Lumina refuses the removal step on its own.
@@ -344,8 +346,9 @@ indexes shift, and a reviewer needs "Cascade: 28 g → 21 g", not
   oldest first; only if no step is in effect are redo steps dropped.
 - **A new edit discards the redo steps.**
 - **Typing coalesces.** An edit with the same `coalesce` key (the field) as the
-  previous step, within 750 ms of it (`COALESCE_MS`), with no undo or redo in
-  between, joins that step. An edit with a key must give `at`, its time in
+  previous step, within 750 ms of it (`COALESCE_MS`), with no undo, redo, or
+  save in between, joins that step (`seal()` ends a step on a save, so undo can
+  return to what was saved). A clock that steps back starts a new step. An edit with a key must give `at`, its time in
   milliseconds; without one it is refused (`RangeError`). If the new commands alone, applied before the step,
   give the same recipe as the whole run, they replace the step's commands (a
   field typed over keeps only its final value); otherwise they are appended.
