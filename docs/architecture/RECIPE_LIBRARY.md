@@ -138,8 +138,9 @@ it from the UI (React, D-010). `newRecipe(host, beverage, name)` and
   - *Written by a newer version, or editing a revision that was:* offered with
     `newerSchema` and left exactly as stored until the user discards it, so it
     can be recovered in a version that reads that schema. The library refuses
-    to replace it or to remove it with a save (`unreadable-draft`). An opaque
-    backup is proposed in [SESSION_LIFECYCLE §7](SESSION_LIFECYCLE.md#7-drafts-from-a-newer-version-and-a-proposed-backup).
+    to replace it or to remove it with a save (`unreadable-draft`). It can
+    be backed up to a file first, unread, and restored where it can be read
+    ([DRAFT_BACKUP.md](DRAFT_BACKUP.md)).
   - Declining the draft of a never-saved recipe gives `discarded`: there is no
     recipe left to open.
 - **Nothing to recover, no draft (owner, 2026-12-28).** When undo, or any edit,
@@ -287,7 +288,7 @@ these Phase 3 requirements.
 |---|---|
 | **Autosave** (transactional drafts, unsaved-draft behavior) | **Draft storage, autosave scheduling, and undo history done** (2026-11-24): library and Editor Commands. Not in an editor or the app: no unsaved-draft UI |
 | **Crash recovery** (restoring a draft after a crash, in the app) | **Headless workflow done** (2026-11-24, `@carboy/recipe-session`): offered after SIGKILL on SQLite, resumed with every acknowledged edit and its undo history. No recovery dialog yet (needs the UI: D-035 UD1 and the Phase 4 slice) |
-| Backups as a user feature | Not started. `VACUUM INTO` before migration only |
+| Backups as a user feature | Not started for the library: `VACUUM INTO` before migration only. A single draft can be backed up and restored, headless ([DRAFT_BACKUP.md](DRAFT_BACKUP.md)) |
 | Restoring from a migration backup as a user action | Not started. The backup is made and verified to open |
 | Search, duplicate | Not started |
 | Tauri driver | Done in the spike shell, Linux. The production shell doesn't exist yet (ADR 0003) |

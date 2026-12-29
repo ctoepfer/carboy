@@ -14,6 +14,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const STATE = "recipe-library/dist/autosave-state.js";
 const AUTOSAVE = "recipe-library/dist/autosave.js";
 const LIBRARY = "recipe-library/dist/library.js";
+const BACKUP = "recipe-library/dist/backup.js";
 const SQLITE = "recipe-library/dist/sqlite.js";
 const SESSION = "recipe-session/dist/session.js";
 const APPLY = "editor-commands/dist/apply.js";
@@ -58,6 +59,14 @@ const defects = [
   // The library, SQLite, and Editor Commands.
   ["a newer version's draft can be replaced", LIBRARY, "refuseNewer(prior);", "", [T.library]],
   ["a save can remove a newer version's draft", LIBRARY, "refuseNewer(await current(tx, envelope.recipe_id, options.draft))", "await current(tx, envelope.recipe_id, options.draft)", [T.library]],
+  // Draft backups.
+  ["restoring a backup replaces other unsaved work", LIBRARY, "if (prior && !sameDraft(prior, row))", "if (false)", [T.library]],
+  ["restoring a backup ignores a missing base revision", LIBRARY, "const row = restorable(text);\n            return store.transaction(async (tx) => {\n                const head = await headUnder(tx, row);", "const row = restorable(text);\n            return store.transaction(async (tx) => {\n                const head = null;", [T.library]],
+  ["a changed backup is accepted", BACKUP, "if (checksum !== actual)", "if (false)", [T.library]],
+  ["a newer backup format is read as this one", BACKUP, "if (version > DRAFT_BACKUP_VERSION)", "if (false)", [T.library]],
+  ["a backup drops members it doesn't know", BACKUP, "Object.keys(d).sort().join() !== DRAFT_MEMBERS", "false", [T.library]],
+  ["a newer version's draft is restored where it can't be read", LIBRARY, "if (newer !== undefined)", "if (false)", [T.library]],
+  ["a bad backup file closes the open session", SESSION, "const { recipe_id } = readDraftBackup(text).draft;", "const { recipe_id } = JSON.parse(text).draft ?? { recipe_id: [...slots.get(host.library).keys()].at(-1) };", [T.integrity]],
   ["a failed ROLLBACK hides the real error", SQLITE, "unsettled = !(await rollback(driver));", "await driver.run(\"ROLLBACK\");", [T.sqlite, T.onDisk]],
   ["a failed ROLLBACK is never run again", SQLITE, "if (unsettled)", "if (false)", [T.sqlite]],
   ["a commit made after the backup is missing from it", SQLITE, "(await pragma(\"data_version\")) !== seen", "false", [T.sqlite]],
@@ -80,6 +89,7 @@ function plant(dir, file, from, to) {
     for (const part of ["dist", "test", "package.json"]) cpSync(join(root, "packages", p, part), join(dir, "packages", p, part), { recursive: true });
     symlinkSync(join(dir, "packages", p), join(dir, "node_modules/@carboy", p), "junction");
   }
+  cpSync(join(root, "fixtures/draft-backup"), join(dir, "fixtures/draft-backup"), { recursive: true });
   cpSync(join(root, "node_modules/@noble"), join(dir, "node_modules/@noble"), { recursive: true });
   if (!file) return true;
   const path = join(dir, "packages", file);

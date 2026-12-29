@@ -13,6 +13,6 @@ export function faulty(lib) {
     if (w.offline) throw new Error("offline");
     return lib[name](...a);
   };
-  w.library = { ...lib, ...Object.fromEntries(["saveDraft", "save", "discardDraft"].map((n) => [n, write(n)])), ...Object.fromEntries(["openDraft", "openDraftContent", "open", "drafts", "list"].map((n) => [n, read(n)])) };
+  w.library = { ...lib, ...Object.fromEntries(["saveDraft", "save", "discardDraft", "restoreDraft"].map((n) => [n, write(n)])), ...Object.fromEntries(["openDraft", "openDraftContent", "open", "drafts", "list"].map((n) => [n, read(n)])) };
   return w;
 }
