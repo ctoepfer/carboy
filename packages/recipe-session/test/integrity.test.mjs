@@ -90,7 +90,7 @@ test("discarding after a save whose outcome was unknown goes back to that save, 
   await code(s.save());
   s.edit(note(1));
   w.offline = false;
-  await s.discard();
+  await s.discard({ discardUnsaved: true });
   assert.deepEqual([s.content.name, notes(s.content), s.state], ["Mine", [], "clean"]);
 });
 
@@ -99,7 +99,7 @@ test("discard whose draft write or removal lost its reply leaves no draft behind
     const { s, w, other } = await saved();
     w.plan.push(...plan);
     s.edit(note(1));
-    await s.discard();
+    await s.discard({ discardUnsaved: true });
     assert.deepEqual([s.state, s.saveStatus, (await recoverable(other)).length], ["clean", "saved", 0], JSON.stringify(plan));
     s.edit(note(2));
     assert.equal(await s.flush(), "saved");
@@ -111,7 +111,7 @@ test("a discard that fails keeps the work, on screen and on disk", async () => {
   s.edit(note(1));
   await s.flush();
   w.plan.push("before");
-  await assert.rejects(s.discard(), /not written/);
+  await assert.rejects(s.discard({ discardUnsaved: true }), /not written/);
   assert.deepEqual([notes(s.content), s.state, (await recoverable(other)).length], [["note 1"], "unsaved", 1]);
 });
 
@@ -135,6 +135,40 @@ test("the status isn't `saved` from the moment an edit is applied until it is st
   assert.equal(s.saveStatus, "pending");
 });
 
+test("discarding unsaved work needs a yes; without one nothing changes, and a clean session isn't asked", async () => {
+  const { s, h, other, recipeId } = await saved();
+  assert.deepEqual(await s.discard(), { status: "discarded" }, "nothing to lose, nothing to confirm");
+  s.edit(note(1));
+  await s.flush();
+  const before = JSON.stringify(await other.openDraft(recipeId));
+  for (const options of [undefined, {}, { discardUnsaved: false }]) assert.deepEqual(await s.discard(options), { status: "unsaved-work" });
+  assert.deepEqual([notes(s.content), s.canUndo, s.phase, JSON.stringify(await other.openDraft(recipeId))], [["note 1"], true, "open", before]);
+  s.undo();
+  assert.deepEqual(await s.discard(), { status: "discarded" }, "undone back to the saved recipe");
+  s.edit(note(2));
+  await s.keepAsCopy();
+  assert.deepEqual(await s.discard(), { status: "discarded" }, "kept as a copy, so not lost");
+  s.edit(note(3));
+  assert.deepEqual(await s.discard({ discardUnsaved: true }), { status: "discarded" });
+  assert.deepEqual([notes(s.content), await recoverable(other)], [[], []]);
+
+  const n = newRecipe(h, "beer", "New");
+  assert.deepEqual(await n.discard(), { status: "discarded" });
+  n.edit(note(1));
+  assert.deepEqual(await n.discard(), { status: "unsaved-work" });
+});
+
+test("declining a found draft needs a yes too, and asking first doesn't use up the offer", async () => {
+  const { s, h, other, recipeId } = await saved();
+  s.edit(note(1));
+  await s.close();
+  const offer = await openRecipe(h, recipeId);
+  assert.deepEqual(await offer.discard(), { status: "unsaved-work" });
+  assert.equal((await recoverable(other)).length, 1);
+  assert.equal((await offer.discard({ discardUnsaved: true })).status, "opened");
+  assert.deepEqual(await recoverable(other), []);
+});
+
 test("asking for a retry or a flush while a discard runs can't bring the draft back", async () => {
   const { s, h, other } = await saved();
   s.edit(note(1));
@@ -142,7 +176,7 @@ test("asking for a retry or a flush while a discard runs can't bring the draft b
   let release;
   const real = h.library.discardDraft;
   h.library.discardDraft = async (...a) => { await new Promise((r) => (release = r)); return real(...a); };
-  const discarding = s.discard();
+  const discarding = s.discard({ discardUnsaved: true });
   while (!release) await settle();
   const asked = [s.retry(), s.flush()];
   release();
@@ -202,12 +236,12 @@ test("discarding a never-saved recipe after more than 100 edits goes back to whe
   for (let i = 0; i < 105; i++) s.edit(note(i));
   await s.flush();
   const resumed = await (await openRecipe(host(library), s.recipeId)).resume();
-  await resumed.discard();
+  await resumed.discard({ discardUnsaved: true });
   assert.deepEqual([resumed.state, resumed.content.notes.length, resumed.content.beverage.type, resumed.content.name], ["new", 0, "cider", "Template"]);
   const t = newRecipe(host(library), "beer", "Template");
   t.edit(rename("Renamed"));
   for (let i = 0; i < 105; i++) t.edit(note(i));
-  await t.discard();
+  await t.discard({ discardUnsaved: true });
   assert.deepEqual([t.state, t.content.notes.length, t.content.name], ["new", 0, "Template"]);
 });
 
@@ -319,7 +353,7 @@ test("discarding a stale draft goes to the current version, which can be edited 
   assert.ok(offer.draft.stale);
   const r = await offer.resume();
   assert.equal(r.state, "stale");
-  await r.discard();
+  await r.discard({ discardUnsaved: true });
   assert.deepEqual([r.state, r.baseRevision, r.content.name], ["clean", head, "Newer"]);
   r.edit(note(2));
   assert.equal((await r.save()).status, "saved");
@@ -334,7 +368,7 @@ test("another writer's draft is a conflict: never overwritten or removed, and th
   assert.equal(await s.flush(), "conflict");
   assert.equal(await s.retry(), "conflict");
   assert.equal(await code(s.save()), "stale-draft");
-  assert.equal(await code(s.discard()), "stale-draft");
+  assert.equal(await code(s.discard({ discardUnsaved: true })), "stale-draft");
   assert.deepEqual(await s.openCurrent({ discardUnsaved: true }), { status: "draft-found" });
   assert.deepEqual(await s.close(), { status: "unsaved-work", saveStatus: "conflict" });
   assert.equal(await code(openRecipe(h, recipeId)), "session-busy");
@@ -352,7 +386,7 @@ test("a conflict ends by itself when the other draft is gone", async () => {
   await theirs.flush();
   s.edit(note(2));
   assert.equal(await s.flush(), "conflict");
-  await theirs.discard();
+  await theirs.discard({ discardUnsaved: true });
   assert.equal(await s.retry(), "saved");
   assert.equal((await s.save()).status, "saved");
 });
@@ -361,8 +395,8 @@ test("discarding a draft another process already removed succeeds", async () => 
   const { s, other, recipeId } = await saved();
   s.edit(note(1));
   await s.flush();
-  await (await openRecipe(host(other), recipeId)).discard();
-  await s.discard();
+  await (await openRecipe(host(other), recipeId)).discard({ discardUnsaved: true });
+  await s.discard({ discardUnsaved: true });
   assert.deepEqual([s.state, s.saveStatus], ["clean", "saved"]);
 });
 
@@ -377,7 +411,7 @@ test("an observer that throws on every change alters nothing: the same work is s
   assert.equal((await s.save()).status, "saved");
   assert.equal(s.edit(note(2)).status, "applied", "not left busy");
   assert.equal((await s.save()).status, "saved");
-  await s.discard();
+  await s.discard({ discardUnsaved: true });
   assert.equal((await other.revisions(recipeId)).length, 3);
   assert.ok(errors.length > 0 && errors.every((e) => e.message === "render"));
 });
@@ -416,7 +450,7 @@ test("a closed session writes nothing: not from its timer, not from any call", a
   h.advance(10_000);
   await settle();
   assert.deepEqual([s.edit(note(2)).status, s.undo(), s.redo(), await s.flush(), await s.retry(), s.phase], ["closed", false, false, "closed", "closed", "closed"]);
-  for (const call of [s.save(), s.discard(), s.openCurrent(), s.keepAsCopy()]) assert.equal(await code(call), "session-closed");
+  for (const call of [s.save(), s.discard({ discardUnsaved: true }), s.openCurrent(), s.keepAsCopy()]) assert.equal(await code(call), "session-closed");
   assert.deepEqual(await s.close(), { status: "closed" });
   assert.deepEqual(w.calls, []);
 });
@@ -466,14 +500,14 @@ test("an offer is answered once, and two openings at once leave one live session
   const offer = await openRecipe(h, recipeId);
   const a = await offer.resume();
   assert.equal(await code(offer.resume()), "offer-answered");
-  assert.equal(await code(offer.discard()), "offer-answered");
+  assert.equal(await code(offer.discard({ discardUnsaved: true })), "offer-answered");
   await a.close();
   const [x, y] = await Promise.all([openRecipe(h, recipeId), openRecipe(h, recipeId)]);
   const first = await x.resume();
   first.edit(note(2));
   await first.flush();
   assert.equal(await code(y.resume()), "stale-draft", "the draft moved on since that offer");
-  await (await openRecipe(h, recipeId)).discard();
+  await (await openRecipe(h, recipeId)).discard({ discardUnsaved: true });
   const [p, q] = await Promise.all([openRecipe(h, recipeId), openRecipe(h, recipeId)]);
   assert.deepEqual([p.session.phase, q.session.phase], ["closed", "open"]);
 });
@@ -523,8 +557,8 @@ test("declining the draft of a never-saved recipe is `discarded`, not an error, 
   await s.flush();
   const offer = await openRecipe(h, s.recipeId);
   w.plan.push("after");
-  await assert.rejects(offer.discard(), /reply lost/);
-  assert.deepEqual(await offer.discard(), { status: "discarded" });
+  await assert.rejects(offer.discard({ discardUnsaved: true }), /reply lost/);
+  assert.deepEqual(await offer.discard({ discardUnsaved: true }), { status: "discarded" });
   assert.deepEqual(await recoverable(w.library), []);
 });
 

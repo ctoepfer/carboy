@@ -45,7 +45,7 @@ for (const when of ["committed", "not committed"]) {
       s.edit(rename("Three"));
       await s.flush();
       lose = true;
-      await s.discard().catch(() => s.discard());
+      await s.discard({ discardUnsaved: true }).catch(() => s.discard({ discardUnsaved: true }));
       assert.deepEqual([s.content.name, s.state, (await library.drafts()).length], ["Two", "clean", 0]);
       await s.close();
 

@@ -52,7 +52,9 @@ const defects = [
   ["a copy counts as kept before it is confirmed", SESSION, "of, name, done: false }", "of, name, done: true }", [T.interleavings, T.integrity]],
   ["keeping a copy removes the source draft", SESSION, "copy = { ...copy, done: true };", "copy = { ...copy, done: true };\n            await autosave.discard(recipeId, null);", [T.integrity]],
   ["a copy has its source's name", SESSION, "`${original} (Copy)`", "original", [T.integrity]],
-  ["opening the current revision drops unsaved work unasked", SESSION, "if (hasUnsavedWork() && !kept && options.discardUnsaved !== true)", "if (false)", [T.interleavings, T.integrity]],
+  ["opening the current revision drops unsaved work unasked", SESSION, "if (wouldLose() && options.discardUnsaved !== true)\n                return { status: \"unsaved-work\" };\n            const to = await currentRevision(library, recipeId);", "const to = await currentRevision(library, recipeId);", [T.interleavings, T.integrity]],
+  ["discard drops unsaved work unasked", SESSION, "if (wouldLose() && options.discardUnsaved !== true)\n                return { status: \"unsaved-work\" };\n            const to = isStale()", "const to = isStale()", [T.integrity]],
+  ["declining a found draft doesn't ask", SESSION, "if (options.discardUnsaved !== true)\n                return { status: \"unsaved-work\" };\n            return answer(", "return answer(", [T.integrity]],
   // The library, SQLite, and Editor Commands.
   ["a newer version's draft can be replaced", LIBRARY, "refuseNewer(prior);", "", [T.library]],
   ["a save can remove a newer version's draft", LIBRARY, "refuseNewer(await current(tx, envelope.recipe_id, options.draft))", "await current(tx, envelope.recipe_id, options.draft)", [T.library]],

@@ -1,8 +1,8 @@
 # Session lifecycle and persistence contract, for UI authors
 
-- Status: **implemented and tested headless** (Phase 3, D-048 and D-049). No UI
-  uses it yet. §7 is a proposal
-- Date: 2026-12-28
+- Status: **implemented and tested headless** (Phase 3, D-048 to D-050). No UI
+  uses it yet. The draft backup in §7 is approved and comes in its own change
+- Date: 2026-12-29
 - Decision owner: Charles Toepfer
 - Code: [`packages/recipe-session/`](../../packages/recipe-session/),
   [`packages/recipe-library/`](../../packages/recipe-library/)
@@ -33,7 +33,7 @@ A session starts `open`. One operation runs at a time.
 | From | Call | Phase while it runs | Then |
 |---|---|---|---|
 | `open` | `save()` | `saving` | `open`, whatever the result |
-| `open` | `discard()`, `openCurrent()` | `discarding` | `open` |
+| `open` | `discard()`, `openCurrent()` | `discarding` | `open`, with the work kept if it wasn't agreed to drop it |
 | `open` | `keepAsCopy()` | `copying` | `open` |
 | `open` | `close()` | `closing` | `closed`; or `open` if work can't be stored |
 | any | `close({ abandon: true })` | | `closed` at once |
@@ -83,8 +83,9 @@ copy of the work.
 | other `unreadable` | *Leave it*, or *Discard* |
 | `stale` as well | Say the recipe was saved elsewhere since; after continuing, see §5 |
 
-`discard()` gives `discarded` for a recipe never saved: there is nothing left to
-open. A failed answer can be tried again; a used one rejects with
+A draft is unsaved work, so `discard()` on an offer returns `unsaved-work` until
+the user has agreed (`discardUnsaved: true`); asking doesn't use up the offer. It
+gives `discarded` for a recipe never saved: there is nothing left to open. A failed answer can be tried again; a used one rejects with
 `offer-answered`.
 
 ## 5. Leaving, saving and stale recipes
@@ -119,8 +120,13 @@ whatever was stored is offered at the next start (`recoverable(library)`).
   makes it refuse again. `draft-found` means another writer's draft is there:
   close, then open the recipe to see it.
 - `discard()` drops the work and goes to the current revision, not to the one
-  the session started from. It doesn't ask, so the interface must confirm or
-  offer a way back.
+  the session started from.
+
+**Discarding asks first** (owner, 2026-12-29), until *Undo discard* exists.
+`discard()` returns `unsaved-work` and changes nothing while there is work that
+isn't saved or in a copy known to be stored. Ask, then call
+`discard({ discardUnsaved: true })`. With nothing to lose it returns `discarded`
+at once, so don't ask for a clean session.
 
 ## 6. What the host supplies
 
@@ -149,7 +155,7 @@ recipe, removes them.
 **The gap:** leaving it means this version can't edit that recipe, and the only
 other action is permanent.
 
-**Proposed (not implemented): *Save a copy of the draft…*.** Write the stored
+**Approved 2026-12-29, not in this change: *Save a copy of the draft…*.** Write the stored
 draft to a file without looking inside it; a version that reads it restores it.
 
 | Question | Proposal |
@@ -172,6 +178,5 @@ it with undo.
 - *Back up the whole library file.* It keeps everything, but restoring one draft
   would mean replacing all recipes.
 
-**Needs the owner's decision,** because it is a file format others may come to
-rely on: whether to add it, its extension and media type, and whether *Discard*
-should require it first for newer-version drafts.
+**Decided (owner, 2026-12-29, D-050):** the backup is added, in its own change,
+and is offered but not required before discarding a newer version's draft.

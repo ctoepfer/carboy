@@ -50,7 +50,7 @@ const actions = (fault) => ({
   undo: [(w) => ready(w) && w.session.canUndo, (w) => w.session.undo()],
   timer: [(w) => w.typed, (w) => { w.typed = false; w.h.advance(750); }],
   save: [(w) => ready(w) && w.session.state === "unsaved", (w) => start(w, w.session.save())],
-  discard: [ready, (w) => start(w, w.session.discard())],
+  discard: [ready, (w) => start(w, w.session.discard({ discardUnsaved: true }))],
   copy: [(w) => ready(w) && w.session.hasUnsavedWork, (w) => start(w, w.session.keepAsCopy())],
   // Without permission to drop anything: what was on screen must be saved somewhere.
   current: [ready, (w) => {

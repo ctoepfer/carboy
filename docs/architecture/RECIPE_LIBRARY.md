@@ -164,6 +164,8 @@ it from the UI (React, D-010). `newRecipe(host, beverage, name)` and
     change; `openCurrent()` relies on the copy only once it is known to be stored.
 - **Discard** drops the unsaved work and goes to the recipe's *current* revision,
   or, for a never-saved recipe, back to where it began. If it fails, the work stays.
+  Work that would be lost needs `discardUnsaved`, here and on a recovery offer
+  (`unsaved-work` otherwise); a clean session doesn't (owner, 2026-12-29).
 - **Closing.** `close()` writes pending work, then ends the session: no timer,
   running write, or later call writes anything more. If the work can't be
   stored the session stays open (`unsaved-work`); `abandon` ends it anyway. There
