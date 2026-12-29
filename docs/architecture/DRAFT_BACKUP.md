@@ -45,6 +45,8 @@ recipe file. A saved revision is exchanged as a native file
 - **`content`, `history_start` and `history` are strings:** the stored text, not
   JSON objects. That is what makes the copy lossless. Spacing, number spelling,
   member order and unknown members all survive, and nothing has to understand them.
+- `name` is a label for the file's list entry. Restoring takes the name from
+  `content` instead.
 - `base_revision` is null for a recipe never saved. The other members mean what
   they mean in a stored draft ([RECIPE_LIBRARY.md, Drafts](RECIPE_LIBRARY.md#drafts)).
 - **`checksum`** is SHA-256 over the RFC 8785 canonical bytes of the document

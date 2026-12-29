@@ -126,7 +126,7 @@ export function createLibrary(store: LibraryStore): RecipeRepository {
       return store.transaction(async (tx) => {
         const head = await headUnder(tx, row);
         const prior = await tx.getDraft(row.recipe_id);
-        if (prior && !sameDraft(prior, row)) throw new LibraryError("draft-exists", "this recipe already has unsaved work, which a backup never replaces; save or discard it first", { recipe_id: row.recipe_id, sequence: prior.sequence });
+        if (prior && !sameDraft({ ...prior, name: row.name }, row)) throw new LibraryError("draft-exists", "this recipe already has unsaved work, which a backup never replaces; save or discard it first", { recipe_id: row.recipe_id, sequence: prior.sequence });
         // The same draft again: an earlier attempt that committed.
         if (prior) return { status: "already-restored", sequence: prior.sequence, head };
         return { status: "restored", sequence: await tx.putDraft(row), head };
@@ -246,9 +246,9 @@ function restorable(text: string): Omit<DraftRow, "sequence"> {
     if (e instanceof LibraryError) throw refuse(e.details?.["issues"] ?? e.message);
     throw e;
   }
-  if ((read.content as { name?: unknown }).name !== draft.name) throw refuse(["name differs from the content's"]);
   for (const part of [draft.content, draft.history_start, draft.history]) if (isJson(part) && duplicateMembers(part).length > 0) throw refuse(["a member name appears twice"]);
-  return draft;
+  // The stored name is a label taken from the content, so it is taken again: a store may have cut it (at a NUL), and a file may say anything.
+  return { ...draft, name: nameOf(read.content) };
 }
 
 function isJson(text: string): boolean {
@@ -281,6 +281,7 @@ function draftIssues(d: Draft): string[] {
   return out;
 }
 
+const nameOf = (content: Content): string => String((content as { name?: unknown }).name ?? "");
 const isRecord = (v: unknown): boolean => typeof v === "object" && v !== null && !Array.isArray(v);
 
 function draftRow(d: Draft): Omit<DraftRow, "sequence"> {
@@ -290,7 +291,7 @@ function draftRow(d: Draft): Omit<DraftRow, "sequence"> {
     recipe_id: d.recipe_id,
     base_revision: d.base_revision,
     schema_version: d.schema_version,
-    name: String((d.content as { name?: unknown }).name ?? ""),
+    name: nameOf(d.content),
     content: JSON.stringify(d.content),
     history_start: JSON.stringify(d.history_start),
     history: JSON.stringify(d.history),

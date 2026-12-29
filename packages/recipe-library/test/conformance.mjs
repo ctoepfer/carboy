@@ -437,11 +437,14 @@ export function conformance(name, makeStore) {
       ["invalid-backup invalid-draft", [
         forged(good, (b) => { b.draft.content = "{}"; }), forged(good, (b) => { b.draft.content = "not json"; }), forged(good, (b) => { b.draft.recipe_id = "x"; }),
         forged(good, (b) => { b.draft.base_revision = "x"; }), forged(good, (b) => { b.draft.schema_version = "?"; }), forged(good, (b) => { b.draft.updated_at = ""; }),
-        forged(good, (b) => { b.draft.name = "Shown, but not what is inside"; }), forged(good, (b) => { b.draft.content = b.draft.content.replace("{", '{"name":"Twice",'); }),
+        forged(good, (b) => { b.draft.content = b.draft.content.replace("{", '{"name":"Twice",'); }),
       ]],
     ];
     for (const [expected, texts] of cases) for (const text of texts) assert.equal(await reason(lib.restoreDraft(text)), expected, text.slice(0, 300));
     assert.deepEqual(await lib.drafts(), []);
+    await lib.restoreDraft(forged(good, (b) => { b.draft.name = "Shown, but not what is inside"; }));
+    assert.deepEqual((await lib.drafts()).map((d) => d.name), ["Pale ale, draft"], "the list shows the recipe's own name");
+    await lib.discardDraft(R1, (await row(store)).sequence);
     assert.equal((await lib.restoreDraft(JSON.stringify(JSON.parse(good), null, 2))).status, "restored", "only the layout changed");
   });
 
@@ -463,6 +466,21 @@ export function conformance(name, makeStore) {
     assert.equal(readDraftBackup(cut).draft.content, "{ cut sho");
     await lib.discardDraft(R1, sequence);
     assert.equal(await reason(lib.restoreDraft(cut)), "invalid-backup invalid-draft");
+  });
+
+  test(`${name}: whatever text a draft holds, its backup restores the same work, and trying again is harmless`, async () => {
+    // Node's SQLite cuts stored text at a NUL, which a recipe's name may hold.
+    for (const text of ["a\u0000b", "\u0001", "\ufeffa", "a\u2028b", '"\\', "e\u0301", "\ud83c\udf7a", "__proto__", "x".repeat(20_000)]) {
+      const lib = createLibrary(await makeStore());
+      const { sequence } = await lib.saveDraft(draftOf(R1, null, content(text), [step(text)]), null);
+      const before = await lib.openDraft(R1);
+      const file = await lib.backupDraft(R1, sequence);
+      assert.equal((await lib.restoreDraft(file)).status, "already-restored", JSON.stringify(text.slice(0, 20)));
+      await lib.discardDraft(R1, sequence);
+      const back = await lib.restoreDraft(file);
+      assert.deepEqual({ ...(await lib.openDraft(R1)), sequence: 0 }, { ...before, sequence: 0 });
+      assert.equal((await lib.restoreDraft(file)).sequence, back.sequence);
+    }
   });
 
   test(`${name}: a failed restore leaves nothing behind`, async () => {
