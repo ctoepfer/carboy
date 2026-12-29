@@ -144,3 +144,21 @@ test("every step is a command list that applyCommands accepts from the stored st
   }
   same(c, h.content);
 });
+
+test("a sealed step isn't joined, so undo can return to what was saved", () => {
+  const h = createUndoHistory({ start: emptyTemplate("beer", "A"), entries: [], applied: 0 });
+  h.edit([{ op: "set_name", name: "AB" }], { coalesce: "name", at: 0 });
+  h.seal();
+  h.edit([{ op: "set_name", name: "ABC" }], { coalesce: "name", at: 100 });
+  h.edit([{ op: "set_name", name: "ABCD" }], { coalesce: "name", at: 200 });
+  assert.equal(h.state.entries.length, 2, "typing after it still coalesces");
+  assert.ok(h.undo());
+  assert.equal(h.content.name, "AB");
+});
+
+test("a clock that steps back starts a new step; it never merges edits made hours apart", () => {
+  const h = createUndoHistory({ start: emptyTemplate("beer", "0"), entries: [], applied: 0 });
+  h.edit([{ op: "set_name", name: "1" }], { coalesce: "name", at: 10_000_000 });
+  h.edit([{ op: "set_name", name: "2" }], { coalesce: "name", at: 1_000_000 });
+  assert.equal(h.state.entries.length, 2);
+});

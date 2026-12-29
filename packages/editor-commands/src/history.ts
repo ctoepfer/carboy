@@ -12,7 +12,7 @@ import { applyCommands } from "./apply.js";
 // - A new edit after an undo discards the redo steps.
 // - Rapid edits to the same field coalesce into one step: an edit carrying the
 //   same `coalesce` key as the previous step, within COALESCE_MS of it, with no
-//   undo or redo between, joins that step. When the new commands alone, applied
+//   undo, redo, or save between, joins that step. When the new commands alone, applied
 //   before the step, give the same recipe as the whole run (as with a field
 //   typed over), they replace the step's commands; otherwise they're appended.
 //
@@ -42,6 +42,8 @@ export interface UndoHistory {
   edit(commands: readonly Json[], options?: { readonly coalesce?: string; readonly at?: number }): EditResult;
   undo(): boolean;
   redo(): boolean;
+  /** End the current step: the next edit starts a new one. Called on a save, so undo can always return to what was saved. */
+  seal(): void;
 }
 
 export interface HistoryOptions {
@@ -97,7 +99,7 @@ export function createUndoHistory(state: HistoryState, options: HistoryOptions &
       if (result.status === "rejected") return { status: "rejected", diagnostics: result.diagnostics };
       const at = opts.at ?? Number.NaN;
       const key = opts.coalesce;
-      const joins = key !== undefined && open !== undefined && open.key === key && at - open.at <= coalesceMs && applied === entries.length && applied > 0;
+      const joins = key !== undefined && open !== undefined && open.key === key && at >= open.at && at - open.at <= coalesceMs && applied === entries.length && applied > 0;
       if (joins) {
         const before = open!.before;
         const alone = applyCommands(before, commands, { channel: "editor" });
@@ -128,6 +130,9 @@ export function createUndoHistory(state: HistoryState, options: HistoryOptions &
       applied++;
       open = undefined;
       return true;
+    },
+    seal() {
+      open = undefined;
     },
   };
 }
