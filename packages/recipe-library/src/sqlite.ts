@@ -41,8 +41,13 @@ export const LIBRARY_MIGRATIONS: readonly LibraryMigration[] = [
 ];
 
 export interface SqliteOptions {
-  /** Where to back up before migrating data. Must not exist yet. */
-  readonly backupPath?: string;
+  /**
+   * Where to back up before migrating data. Must not exist yet: a backup is
+   * never overwritten. An upgrade can be interrupted after its backup, so a
+   * host should pass a function, which is asked for another path (attempt 0,
+   * 1, 2, …) when one can't be used. A fixed path is tried once.
+   */
+  readonly backupPath?: string | ((attempt: number) => string);
   /** macOS and iOS: fsync alone doesn't reach stable storage (ADR 0006). */
   readonly apple?: boolean;
   /** How long to wait for a lock before failing. A stuck database must not hang the app. */
@@ -64,16 +69,20 @@ export async function openSqliteStore(driver: SqlDriver, options: SqliteOptions 
   await migrate(driver, migrations, options.backupPath);
 
   let queue: Promise<unknown> = Promise.resolve();
+  /** A ROLLBACK failed, so the connection may still be inside that transaction. */
+  let unsettled = false;
   return {
     transaction<T>(fn: (tx: StoreTransaction) => Promise<T>): Promise<T> {
       const run = async (): Promise<T> => {
+        if (unsettled) await rollback(driver);
         await driver.run("BEGIN IMMEDIATE");
+        unsettled = false;
         try {
           const result = await fn(transaction(driver));
           await driver.run("COMMIT");
           return result;
         } catch (e) {
-          await driver.run("ROLLBACK");
+          unsettled = !(await rollback(driver));
           throw e;
         }
       };
@@ -84,6 +93,21 @@ export async function openSqliteStore(driver: SqlDriver, options: SqliteOptions 
     schemaVersion: async () => Number(first(await driver.all("PRAGMA user_version"))),
     integrityCheck: async () => String(first(await driver.all("PRAGMA integrity_check"))),
   };
+}
+
+/**
+ * Rolls back, reporting success instead of throwing, so the error that caused
+ * the rollback is the one the caller sees. SQLite rolls back by itself after
+ * some errors, and a COMMIT whose reply was lost has ended the transaction; in
+ * both, ROLLBACK fails because there's nothing left to roll back.
+ */
+async function rollback(driver: SqlDriver): Promise<boolean> {
+  try {
+    await driver.run("ROLLBACK");
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** Sets the durability default, then reads it back: what counts is what the connection actually uses. */
@@ -98,33 +122,54 @@ async function applyDurability(driver: SqlDriver, apple: boolean): Promise<void>
   if (mode !== "wal" || synchronous !== 2) throw new LibraryError("durability-not-met", "this storage can't give WAL with synchronous FULL", { journal_mode: mode, synchronous });
 }
 
-async function migrate(driver: SqlDriver, migrations: readonly LibraryMigration[], backupPath: string | undefined): Promise<void> {
-  const current = Number(first(await driver.all("PRAGMA user_version")));
+const BACKUP_ATTEMPTS = 5;
+
+async function migrate(driver: SqlDriver, migrations: readonly LibraryMigration[], backupPath: SqliteOptions["backupPath"]): Promise<void> {
   const latest = migrations.at(-1)?.version ?? 0;
-  if (current > latest) throw new LibraryError("library-newer", "this library was written by a newer version", { version: current, supported: latest });
-  const pending = migrations.filter((m) => m.version > current);
-  if (pending.length === 0) return;
-  if (current > 0) {
-    if (backupPath === undefined) throw new LibraryError("backup-required", "a library with data isn't migrated without a backup", { version: current });
+  const pragma = async (name: string) => Number(first(await driver.all(`PRAGMA ${name}`)));
+  const pendingSteps = async () => {
+    const current = await pragma("user_version");
+    if (current > latest) throw new LibraryError("library-newer", "this library was written by a newer version", { version: current, supported: latest });
+    return { current, steps: migrations.filter((m) => m.version > current) };
+  };
+  for (let attempt = 0; ; attempt++) {
+    const before = await pendingSteps();
+    if (before.steps.length === 0) return;
+    // Changes when another connection commits, so a commit the backup lacks is noticed.
+    const seen = await pragma("data_version");
+    if (before.current > 0) {
+      if (backupPath === undefined) throw new LibraryError("backup-required", "a library with data isn't migrated without a backup", { version: before.current });
+      try {
+        await driver.run("VACUUM INTO ?", [typeof backupPath === "string" ? backupPath : backupPath(attempt)]);
+      } catch (e) {
+        if (typeof backupPath !== "string" && attempt + 1 < BACKUP_ATTEMPTS) continue;
+        throw new LibraryError("backup-failed", "the backup couldn't be made, so nothing was migrated", { cause: String(e) });
+      }
+    }
+    // One transaction for every pending step, so a library is never between versions.
+    await driver.run("BEGIN IMMEDIATE");
+    let step = before.steps[0]!.version;
     try {
-      await driver.run("VACUUM INTO ?", [backupPath]);
+      // With the write lock held: another process may have upgraded or written since.
+      const now = await pendingSteps();
+      const changed = now.current !== before.current || (before.current > 0 && (await pragma("data_version")) !== seen);
+      if (changed && now.steps.length > 0 && now.current > 0) {
+        if (typeof backupPath === "string" || attempt + 1 >= BACKUP_ATTEMPTS) throw new LibraryError("backup-failed", "the library changed while it was backed up, so nothing was migrated", {});
+        await driver.run("ROLLBACK");
+        continue;
+      }
+      for (const m of now.steps) {
+        step = m.version;
+        await m.up((sql) => driver.run(sql));
+        await driver.run(`PRAGMA user_version = ${Math.trunc(m.version)}`);
+      }
+      await driver.run("COMMIT");
+      return;
     } catch (e) {
-      throw new LibraryError("backup-failed", "the backup couldn't be made, so nothing was migrated", { cause: String(e) });
+      await rollback(driver);
+      if (e instanceof LibraryError) throw e;
+      throw new LibraryError("migration-failed", "the migration failed and was rolled back", { version: step, cause: String(e) });
     }
-  }
-  // One transaction for every pending step, so a library is never between versions.
-  await driver.run("BEGIN IMMEDIATE");
-  let step = pending[0]!.version;
-  try {
-    for (const m of pending) {
-      step = m.version;
-      await m.up((sql) => driver.run(sql));
-      await driver.run(`PRAGMA user_version = ${Math.trunc(m.version)}`);
-    }
-    await driver.run("COMMIT");
-  } catch (e) {
-    await driver.run("ROLLBACK");
-    throw new LibraryError("migration-failed", "the migration failed and was rolled back", { version: step, cause: String(e) });
   }
 }
 

@@ -88,7 +88,7 @@ test("discarding the offered draft opens the saved recipe and removes the draft"
   s.edit(rename("Unsaved idea"));
   await s.flush();
   const offer = await openRecipe(h, s.recipeId);
-  const opened = await offer.discard();
+  const opened = await offer.discard({ discardUnsaved: true });
   assert.equal(opened.status, "opened");
   assert.equal(opened.session.content.name, "Saved");
   assert.deepEqual(await recoverable(library), []);
@@ -120,7 +120,7 @@ test("discard drops unsaved changes back to the base revision", async () => {
   await s.save();
   s.edit(rename("Oops"));
   await s.flush();
-  await s.discard();
+  await s.discard({ discardUnsaved: true });
   assert.equal(s.content.name, "Saved");
   assert.equal(s.state, "clean");
   assert.equal(s.canUndo, false);
@@ -151,12 +151,12 @@ test("edits while a discard runs are refused, so the discard can't drop them sil
   const slow = { ...library, saveDraft: async (...a) => (await new Promise((r) => (release = r)), library.saveDraft(...a)) };
   const s = newRecipe(host(slow), "beer", "Base");
   s.edit(rename("Unsaved"));
-  const discarding = s.discard();
+  const discarding = s.discard({ discardUnsaved: true });
   await settle();
   assert.equal(s.discarding, true);
   assert.equal(s.edit(rename("Typed during discard")).status, "busy");
   assert.equal(s.undo(), false);
-  await assert.rejects(s.save(), (e) => e.code === "stale-draft");
+  await assert.rejects(s.save(), (e) => e.code === "session-busy");
   release();
   await discarding;
   assert.equal(s.discarding, false);
@@ -200,7 +200,7 @@ test("a damaged draft is offered as unreadable: it can't be resumed but can be d
   assert.equal(offer.status, "draft-found");
   assert.ok(offer.draft.unreadable, "the history no longer replays");
   await assert.rejects(offer.resume(), (e) => e.code === "unreadable-draft");
-  const opened = await offer.discard();
+  const opened = await offer.discard({ discardUnsaved: true });
   assert.equal(opened.session.content.name, "Saved");
 });
 

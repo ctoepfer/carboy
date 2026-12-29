@@ -275,6 +275,7 @@ export function conformance(name, makeStore) {
       { ...draftOf(R1, A), recipe_id: "not-a-uuid" },
       draftOf(R1, A, content(), [step("x")], 2),
       draftOf(R1, A, content(), [step("x")], -1),
+      draftOf(R1, A, content(), [step("x")], 0.5),
       draftOf(R1, A, content(), ["not a command list"], 1),
       draftOf(R1, A, content(), [["not a command"]], 1),
       { ...draftOf(R1, A), updated_at: "" },
@@ -299,6 +300,25 @@ export function conformance(name, makeStore) {
     assert.equal((await lib.openDraft(R1)).sequence, next.sequence, "a save without the draft leaves it alone");
   });
 
+  test(`${name}: a save tried again with a draft written since removes that draft, and only that one`, async () => {
+    const lib = await library();
+    await lib.save(rev(R1, A, []));
+    await lib.save(rev(R1, B, [A]));
+    const { sequence } = await lib.saveDraft(draftOf(R1, A), null);
+    assert.equal((await lib.save(rev(R1, B, [A]), { draft: sequence + 1 })).status, "already-saved");
+    assert.equal((await lib.openDraft(R1)).sequence, sequence);
+    assert.equal((await lib.save(rev(R1, B, [A]), { draft: sequence })).status, "already-saved");
+    assert.equal(await lib.openDraft(R1), undefined);
+  });
+
+  test(`${name}: a revision opens only through its own recipe`, async () => {
+    const lib = await library();
+    await lib.save(rev(R1, A, []));
+    await lib.save(rev(R2, B, []));
+    assert.equal(await code(lib.open(R1, B)), "not-found");
+    assert.equal(await code(lib.open(R1, C)), "not-found");
+  });
+
   test(`${name}: a failed save keeps its draft`, async () => {
     const store = await makeStore.faulty("putRecipe", 1);
     const lib = createLibrary(store);
@@ -315,6 +335,33 @@ export function conformance(name, makeStore) {
     await lib.save(rev(R1, B, [A]));
     const opened = await lib.openDraft(R1);
     assert.deepEqual([opened.base_revision, opened.head], [A, B]);
+  });
+
+  test(`${name}: nothing but an explicit discard changes a draft from a newer version`, async () => {
+    const store = await makeStore();
+    const lib = createLibrary(store);
+    await lib.save(rev(R1, A, []));
+    await lib.saveDraft(draftOf(R1, A), null);
+    // As a newer version would have written it, with members and bytes this one doesn't know.
+    const sequence = await store.transaction(async (tx) => {
+      const { sequence: _, ...row } = await tx.getDraft(R1);
+      return tx.putDraft({ ...row, schema_version: "0.99", content: `{ "future": 1, ${row.content.slice(1)}`, history: '[[{"op":"future_op"}]]' });
+    });
+    const row = async () => JSON.stringify(await store.transaction((tx) => tx.getDraft(R1)));
+    const before = await row();
+    const refused = async (p) => assert.rejects(p, (e) => e.code === "unreadable-draft" && e.details.reason === "newer-schema" && e.details.schema_version === "0.99");
+    await refused(lib.openDraft(R1));
+    await refused(lib.openDraftContent(R1));
+    await refused(lib.saveDraft(draftOf(R1, A), sequence));
+    await refused(lib.save(rev(R1, B, [A]), { draft: sequence }));
+    assert.equal((await lib.revisions(R1)).length, 1, "and the save that would have removed it didn't happen");
+    await lib.save(rev(R1, B, [A])); // a save that leaves the draft alone is fine
+    assert.equal((await lib.save(rev(R1, B, [A]), { draft: sequence })).status, "already-saved");
+    await lib.remove(R1, AT);
+    await lib.restore(R1);
+    assert.equal(await row(), before, "byte for byte");
+    await lib.discardDraft(R1, sequence);
+    assert.equal(await row(), undefined);
   });
 
   test(`${name}: drafts lists unsaved work for recovery, without content, deterministically`, async () => {
@@ -341,6 +388,35 @@ export function conformance(name, makeStore) {
     await lib.remove(R1, AT);
     await lib.purge(R1);
     assert.equal(await lib.openDraft(R1), undefined);
+  });
+
+  test(`${name}: a draft write reports the head, so a stale draft is noticed when it's written`, async () => {
+    const lib = await library();
+    await lib.save(rev(R1, A, []));
+    const first = await lib.saveDraft(draftOf(R1, A), null);
+    assert.equal(first.head, A);
+    await lib.save(rev(R1, B, [A], content("elsewhere")));
+    assert.equal((await lib.saveDraft(draftOf(R1, A), first.sequence)).head, B);
+    assert.equal((await lib.saveDraft(draftOf(R2, null), null)).head, null, "never saved");
+  });
+
+  test(`${name}: when only the undo history is damaged, the content can still be read`, async () => {
+    const store = await makeStore();
+    const lib = createLibrary(store);
+    await lib.save(rev(R1, A, []));
+    await lib.saveDraft(draftOf(R1, A, content("precious")), null);
+    const damage = (change) => store.transaction(async (tx) => { const { sequence, ...row } = await tx.getDraft(R1); await tx.putDraft({ ...row, ...change }); });
+    for (const change of [{ history: "not json" }, { history: "{}" }, { applied: 99 }, { history_start: "{}" }]) {
+      await damage({ history: "[]", applied: 0, history_start: JSON.stringify(content()), ...change });
+      assert.equal(await code(lib.openDraft(R1)), "unreadable-draft", JSON.stringify(change));
+      const found = await lib.openDraftContent(R1);
+      assert.deepEqual([found.content.name, found.base_revision, found.head], ["precious", A, A]);
+    }
+    await damage({ content: "{}" });
+    assert.equal(await code(lib.openDraftContent(R1)), "unreadable-draft", "damaged content is never offered");
+    await damage({ content: JSON.stringify(content()), schema_version: "0.99" });
+    assert.equal(await code(lib.openDraftContent(R1)), "unreadable-draft", "nor a newer version's");
+    assert.equal(await lib.openDraftContent(R2), undefined);
   });
 
   test(`${name}: a damaged stored draft fails to open; it is never repaired or dropped`, async () => {

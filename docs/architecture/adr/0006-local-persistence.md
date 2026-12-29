@@ -275,6 +275,20 @@ as root should show the task suspended. If this holds, the hang is a property
 of the test's hidden window, not of recovery itself, but whether a real app's
 background or minimized window meets it is a separate question.
 
+**Compared with `main` (2026-12-28, GitHub `macos-latest`; still OPEN).** Three
+rounds each of the `repo.html` recovery test:
+
+| Code | Window | Hung | Run |
+|---|---|---|---|
+| Session-integrity branch, `4831c16` | hidden | 2 of 3 | 52466785158 |
+| `main`, `8a082db` | hidden | 3 of 3 | 52469761737 |
+| Session-integrity branch, `cda4273` | visible | 0 of 3 (1,979 of 1,979 revisions verify) | 52469766067 |
+
+The databases captured from the branch's two hangs were intact (1,419 of 1,419
+and 1,734 of 1,734 revisions verify, head on the last). So the hang isn't new to
+the branch. Three rounds can't show whether the branch changes how often it
+happens, and this neither explains the hang nor resolves it.
+
 **Separate finding, visible run: verification slows as the library grows.**
 `read-rows` took 1.1 s in round 1 and 13–19 s by rounds 17–20 (about 50,000
 revisions); in round 19 it took 43.7 s, so the page's 45 s watchdog reported a

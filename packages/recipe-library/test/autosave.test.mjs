@@ -120,14 +120,14 @@ test("every write names the draft it replaces: a stale writer fails visibly and 
   // Another writer replaces the draft behind this one's back.
   await lib.saveDraft(draft("theirs"), auto.sequence);
   auto.changed(draft("mine again"), "discrete");
-  assert.equal(await auto.flush(), "failed");
+  assert.equal(await auto.flush(), "conflict", "not `failed`: trying again can't help");
   assert.ok(auto.error instanceof LibraryError && auto.error.code === "stale-draft");
   assert.equal((await lib.openDraft(R)).content.name, "theirs", "nothing was overwritten");
-  assert.equal(statuses.at(-1), "failed");
+  assert.equal(statuses.at(-1), "conflict");
   assert.deepEqual(w.writes, ["mine", "mine again"], "tried once, not retried silently");
 });
 
-test("a failed write keeps the changes; flush doesn't retry it, retry and a new edit do", async () => {
+test("a failed write keeps the changes; flush doesn't retry it; retry, a new edit, and an explicit save do", async () => {
   const { lib, w, auto } = await setup();
   w.fail = new Error("disk full");
   auto.changed(draft("precious"), "discrete");
@@ -136,7 +136,6 @@ test("a failed write keeps the changes; flush doesn't retry it, retry and a new 
   assert.equal(await lib.openDraft(R), undefined);
   w.fail = undefined;
   assert.equal(await auto.flush(), "failed", "a flush (blur, navigation) doesn't retry silently");
-  await assert.rejects(auto.commit(rev(R, B, [A])), (e) => e.message === "disk full", "nor does an explicit save");
   assert.equal(await auto.retry(), "saved");
   assert.equal((await lib.openDraft(R)).content.name, "precious");
   w.fail = new Error("again");
@@ -146,6 +145,12 @@ test("a failed write keeps the changes; flush doesn't retry it, retry and a new 
   auto.changed(draft("more still"), "discrete");
   assert.equal(await auto.flush(), "saved", "a new edit tries again, with the newest work");
   assert.equal((await lib.openDraft(R)).content.name, "more still");
+  w.fail = new Error("once more");
+  auto.changed(draft("saved at last"), "discrete");
+  assert.equal(await auto.flush(), "failed");
+  await assert.rejects(auto.commit(rev(R, B, [A], content("saved at last"))), /once more/, "a save that still can't write says so");
+  w.fail = undefined;
+  assert.equal((await auto.commit(rev(R, B, [A], content("saved at last")))).status, "saved", "an explicit save tries again (owner, 2026-12-28)");
 });
 
 test("an explicit save flushes, then saves the revision and removes the draft together", async () => {
@@ -164,7 +169,7 @@ test("an edit made after Save is chosen is never lost: the save is refused and t
   auto.changed(draft("edit 1"), "discrete");
   const saving = auto.commit(rev(R, B, [A], content("edit 1")));
   auto.changed(draft("edit 2, after Save"), "discrete");
-  await assert.rejects(saving, (e) => e.code === "stale-draft");
+  await assert.rejects(saving, (e) => e.code === "changed-during-save");
   assert.equal((await lib.list())[0].head, A, "no revision without the later edit");
   assert.equal(await auto.flush(), "saved");
   assert.equal((await lib.openDraft(R)).content.name, "edit 2, after Save", "the later edit is in the draft");
@@ -176,6 +181,6 @@ test("an explicit save that's refused keeps the draft and reports the failure", 
   auto.changed(draft("edit"), "discrete");
   await auto.flush();
   await assert.rejects(auto.commit(rev(R, B, [U(99)])), (e) => e.code === "parent-not-found");
-  assert.equal(auto.status, "failed");
+  assert.equal(auto.status, "saved", "the draft is durable; the refusal is the save's own result");
   assert.equal((await lib.openDraft(R)).content.name, "edit");
 });

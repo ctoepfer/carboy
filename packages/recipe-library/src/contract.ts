@@ -22,7 +22,17 @@ export type LibraryErrorCode =
   | "durability-not-met"
   | "invalid-draft"
   | "unreadable-draft"
-  | "stale-draft";
+  /** The draft was replaced or removed by another writer. */
+  | "stale-draft"
+  /** The recipe changed between choosing Save and saving; save again. */
+  | "changed-during-save"
+  /** A save, discard, or close is running, so this can't start. */
+  | "session-busy"
+  | "session-closed"
+  /** A recovery offer was already resumed or discarded. */
+  | "offer-answered"
+  /** A write may or may not have happened, and storage can't be read to find out. */
+  | "outcome-unknown";
 
 export class LibraryError extends Error {
   constructor(
@@ -89,6 +99,9 @@ export interface StoredDraft extends Draft {
   readonly head: string | null;
 }
 
+/** A draft's content without its undo history, for when only the history is damaged. */
+export type DraftContent = Pick<StoredDraft, "recipe_id" | "base_revision" | "schema_version" | "content" | "updated_at" | "sequence" | "head">;
+
 export interface DraftSummary {
   readonly recipe_id: string;
   readonly name: string;
@@ -103,20 +116,29 @@ export interface RecipeRepository {
   /**
    * Store an immutable revision and move the recipe's head to it. With
    * `draft`, the recipe's draft must be at that sequence and is removed in
-   * the same transaction, so a save never leaves its own draft behind.
+   * the same transaction, so a save never leaves its own draft behind. A
+   * draft from a newer version isn't removed: `unreadable-draft`.
    */
   save(revision: Revision, options?: { readonly draft?: number }): Promise<SaveResult>;
   /**
    * Write the recipe's draft whole. `replaces` is the sequence of the draft
    * being replaced, or null when there is none; anything else is
-   * `stale-draft`, so two writers can't overwrite each other's work.
+   * `stale-draft`, so two writers can't overwrite each other's work. A draft
+   * from a newer version is never replaced (`unreadable-draft`). Returns
+   * the recipe's head too: when it isn't the draft's base, the draft is stale.
    */
-  saveDraft(draft: Draft, replaces: number | null): Promise<{ readonly sequence: number }>;
+  saveDraft(draft: Draft, replaces: number | null): Promise<{ readonly sequence: number; readonly head: string | null }>;
   /** The recipe's draft, or undefined if it has none. Damage is reported, never repaired. */
   openDraft(recipeId: string): Promise<StoredDraft | undefined>;
+  /**
+   * The draft's content alone, when its undo history is damaged but its
+   * content is whole and valid. Undefined if the recipe has no draft; the same
+   * errors as openDraft when the content can't be used either.
+   */
+  openDraftContent(recipeId: string): Promise<DraftContent | undefined>;
   /** Every draft, for recovery after a crash, without loading content or history. */
   drafts(): Promise<DraftSummary[]>;
-  /** Removes the draft at that sequence. */
+  /** Removes the draft at that sequence, readable or not. The user's explicit choice only. */
   discardDraft(recipeId: string, sequence: number): Promise<void>;
   /** The head, or a named revision. Damage is reported, never repaired. */
   open(recipeId: string, revisionId?: string): Promise<ReadResult>;

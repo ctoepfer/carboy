@@ -4,7 +4,8 @@
   in Phase 3** in [`packages/recipe-library/`](../../packages/recipe-library/)
   (`@carboy/recipe-library`). Nothing here is frozen. ADR 0006 stays Proposed:
   this is evidence for it, not an acceptance.
-- Date: 2026-11-06; drafts added 2026-11-24
+- Date: 2026-11-06; drafts added 2026-11-24; failure, conflict
+  and session rules 2026-12-28
 - Decision owner: Charles Toepfer
 
 Saved recipes are reached only through this module (OVERVIEW §2). It keeps
@@ -25,6 +26,7 @@ revisions; it doesn't calculate, edit, or interpret them.
 | `purge(recipe)` | Permanent, and only after `remove` | `not-found`, `not-deleted` |
 | `saveDraft(draft, replaces)` | Writes the recipe's draft whole; `replaces` is the sequence it replaces, or null | `invalid-draft`, `stale-draft`, `recipe-exists`, `not-found`, `recipe-deleted` |
 | `openDraft(recipe)` | The draft with its sequence and the recipe's current head, or nothing | `recipe-deleted`, `unreadable-draft` |
+| `openDraftContent(recipe)` | The draft's content alone, when only its undo history is damaged | as `openDraft`, when the content can't be used either |
 | `drafts()` | Every draft, without content or history, for recovery | |
 | `discardDraft(recipe, sequence)` | Removes the draft | `not-found`, `stale-draft` |
 | `save(revision, { draft })` | Also removes the draft at that sequence, in the same transaction | as `save`, plus `stale-draft` |
@@ -54,7 +56,7 @@ apart from its revisions, and never a revision by itself. Only a save makes one.
   entry. Old steps may have been pruned (EDITOR_COMMANDS §7a, at most 100), so
   `history_start` isn't always the base revision's content.
 - **Checked, not interpreted.** Content is validated like a revision's, against
-  its schema version; history must be a list of command lists. Replaying or
+  its schema version and the rules a save applies; history must be a list of command lists. Replaying or
   undoing the commands is the editor's job, not the library's.
 - **Nothing is overwritten.** Every write names the sequence it replaces, and
   `sequence` changes on each write and is never reused, even after a discard. A
@@ -74,23 +76,39 @@ apart from its revisions, and never a revision by itself. Only a save makes one.
 ### Autosave
 
 `createAutosave(library, { sequence })` schedules one open recipe's draft
-writes (owner, 2026-11-24):
+writes (owner, 2026-11-24 and 2026-12-28). Its states and transitions are one
+pure function (`autosave-state.ts`); `autosave.ts` runs their effects.
 
 - **Typing** (`changed(draft, "typing")`) is written 750 ms after it stops
   (`AUTOSAVE_DEBOUNCE_MS`); a **discrete edit** (`"discrete"`) at once.
-- **`flush()`** writes anything pending now, for blur, navigation, and an
-  explicit save. **`commit(revision)`** flushes, then saves the revision and
-  removes the draft in one transaction. If an edit arrives after `commit` is
-  called and before the save is made, the save is refused (`stale-draft`) and
-  the draft kept, so that edit can't be lost; the caller saves again with the
-  latest content. Holding back edits while the save runs is the caller's job.
-- **Writes never overlap**, and each names the draft it replaces, so the
-  `stale-draft` check guards every one. Edits that arrive during a write are
-  written after it, newest only.
-- **Status** is `saved` (the latest draft is durable), `pending` (waiting for the
-  debounce), `saving`, or `failed`, reported on every change. A failed draft is
-  kept and never retried silently: a new edit or `retry()` writes it again;
-  `flush()` and `commit()` don't.
+  `cleared(recipe)` says the work is back to what is saved, so the draft is removed.
+- **`flush()`** writes anything pending now, for blur and navigation.
+- **`commit(revision)`**, the explicit save, writes the draft first, **again if
+  that failed before**, then saves the revision and removes the draft in one
+  transaction. If the draft changes in between, the save is refused
+  (`changed-during-save`), so that edit can't be lost.
+- **Writes never overlap**, and each names the draft it replaces. Work that
+  arrives during a write is written after it, newest only, even if that write fails.
+- **A write's outcome is known before the next write starts.** The library's own
+  refusals are certain. Any other error may have come after the commit, so storage
+  is read to see whether the write happened: if it did, it counts; if not, it
+  failed. If storage can't be read, the outcome is `unknown` and nothing is
+  written until it can be.
+
+| Status | Meaning | What helps |
+|---|---|---|
+| `saved` | The latest work is durable | |
+| `pending` | Waiting for the debounce | |
+| `saving` | A write, or the check of one, is running | |
+| `failed` | Certainly not written; still held in memory | `retry()`, a new edit, or an explicit save. Never retried silently |
+| `unknown` | May have been written; storage can't be read | `retry()`, which reads first |
+| `conflict` | The recipe or its draft was changed elsewhere; the work is held in memory | A decision, not a retry (Sessions) |
+| `closed` | Nothing more is written | |
+
+A refused save leaves the status `saved` when the draft is stored; the refusal is
+the save's own result. **Observers** (`onStatus`, and a session's `onChange`) are
+told after a change is complete. What they throw is reported (`onObserverError`)
+and never affects what is stored or reported.
 
 Each write stores the whole history (at most 100 steps). The recovery dialog
 (USABILITY §3) and the editor wiring are not started.
@@ -99,26 +117,61 @@ Each write stores the whole history (at most 100 steps). The recovery dialog
 
 `@carboy/recipe-session` ([`packages/recipe-session/`](../../packages/recipe-session/))
 puts the pieces into the first end-to-end workflow, headless, so a UI binds to
-it from the UI (React, D-010):
+it from the UI (React, D-010). `newRecipe(host, beverage, name)` and
+`openRecipe(host, recipeId)` give a session. It is described by three things:
 
-- `newRecipe(host, beverage, name)` and `openRecipe(host, recipeId)` give a
-  session: `edit`, `undo`, `redo`, `flush`, `retry`, `save`, `discard`, and
-  `state` (`new`, `clean`, `unsaved`) beside the autosave status.
+| | Values |
+|---|---|
+| `phase` | `open`, `saving`, `discarding`, `copying`, `closing`, `closed`. Edits and new operations are refused unless it is `open` |
+| `base` | `never-saved`, `current`, or `stale` (the recipe was saved elsewhere since) |
+| `state` | `new`, `clean`, `unsaved`, or `stale`; `hasUnsavedWork` says whether there is work no revision has |
+
 - **Recovery is offered, never silent (UD3).** Opening a recipe that has a
   draft returns `draft-found` with the draft's name, base, current head,
-  whether it is stale, and whether it can be read, plus `resume()` and
-  `discard()`. `recoverable(library)` lists every draft for a startup offer.
-  A damaged draft, or one whose history no longer replays, can be discarded
-  but not resumed. A draft written by a newer version (a schema this build
-  doesn't read) is offered with `newerSchema`, the version it needs; the
-  library reports it as `unreadable-draft` with reason `newer-schema`, and
-  leaves it exactly as stored until the user discards it, so it can be
-  recovered in a version that reads it. Builds from before this rule report
-  only that the draft isn't valid; they also leave it unchanged.
+  whether it is stale, and whether it can be read, plus `resume()`,
+  `recoverContent()` and `discard()`. An offer is answered once.
+  `recoverable(library)` lists every draft for a startup offer.
+  - *Undo history damaged, or no longer replays:* offered with `contentOnly`;
+    `recoverContent()` continues the recipe as it was, without undo. A redo step
+    that no longer applies is dropped, and the draft resumes.
+  - *Content damaged:* can be discarded but not resumed.
+  - *Written by a newer version, or editing a revision that was:* offered with
+    `newerSchema` and left exactly as stored until the user discards it, so it
+    can be recovered in a version that reads that schema. The library refuses
+    to replace it or to remove it with a save (`unreadable-draft`). An opaque
+    backup is proposed in [SESSION_LIFECYCLE §7](SESSION_LIFECYCLE.md#7-drafts-from-a-newer-version-and-a-proposed-backup).
+  - Declining the draft of a never-saved recipe gives `discarded`: there is no
+    recipe left to open.
+- **Nothing to recover, no draft (owner, 2026-12-28).** When undo, or any edit,
+  brings the content back to the base revision, the stored draft is removed.
+  Undo and redo stay while the session is open; closing a clean session drops them.
 - **Saving** makes a revision from the current content and removes the draft in
-  one transaction. Edits are refused (`busy`) while a save or a discard runs.
-  A stale draft's save is refused (`stale-head`) and the draft kept; resolving
-  it (rebasing) belongs with the review screens (EDITOR_COMMANDS §9).
+  one transaction. Edits are refused (`busy`) while a save, discard, copy, or
+  close runs. A save whose reply was lost is found by reading storage and is
+  never made twice; if storage can't be read, it rejects with `outcome-unknown`
+  and saving again finds out first.
+- **Stale and conflicting work (owner, 2026-12-28).** A stale session is noticed
+  when it opens, when its draft is written, or at Save. It never saves over the
+  newer revision (`stale-head`). Until rebasing exists (EDITOR_COMMANDS §9),
+  there are two ways out:
+  - `openCurrent()` moves to the current revision. It refuses (`unsaved-work`)
+    while there is work that hasn't been kept as a copy, unless `discardUnsaved`
+    says to drop it, and never removes another writer's draft (`draft-found`).
+  - `keepAsCopy({ name })` saves the content at once as the first revision of a
+    new recipe, with `lineage.copied_from` naming where it came from
+    (RECIPE_SCHEMA §2). Without a name it takes the host's localized
+    `copyName`, or "Name (Copy)". The session, its recipe and its draft don't
+    change; `openCurrent()` relies on the copy only once it is known to be stored.
+- **Discard** drops the unsaved work and goes to the recipe's *current* revision,
+  or, for a never-saved recipe, back to where it began. If it fails, the work stays.
+  Work that would be lost needs `discardUnsaved`, here and on a recovery offer
+  (`unsaved-work` otherwise); a clean session doesn't (owner, 2026-12-29).
+- **Closing.** `close()` writes pending work, then ends the session: no timer,
+  running write, or later call writes anything more. If the work can't be
+  stored the session stays open (`unsaved-work`); `abandon` ends it anyway. There
+  is one live session per recipe and library object: opening a recipe closes its
+  earlier session first, or is refused (`session-busy`) if that one holds work
+  that can't be stored. Another process is caught by the draft and head checks instead.
 - **Schema versions (owner, 2026-12-02).** An ordinary save keeps the base
   revision's schema version while the content is still valid under it, so a
   note added to a 0.3 recipe saves at 0.3. When the content needs a newer
@@ -141,6 +194,15 @@ it from the UI (React, D-010):
   edits it makes are new unsaved changes. `discard` clears it.
 - The host passes `newId` and `now`; the session makes no ids and reads no
   clock.
+
+**Checked by** a model of the transition function against a model of storage, and
+by `test/interleavings.mjs`, which runs every sequence of up to four actions on real
+sessions, with writes that are slow, fail, or lose their reply, with storage that
+can't be read, and with another writer. `npm run check:interleavings` goes to five (or deeper), and
+`npm run check:defects` plants known defects and fails unless the tests notice
+each one. Both run on every pull request.
+
+What an interface does with all this: [SESSION_LIFECYCLE.md](SESSION_LIFECYCLE.md).
 
 Not yet: "Undo discard" (UI_DESIGN §3.2), rebasing a stale draft, the upgrade
 confirmation dialog, and any UI.
@@ -186,6 +248,13 @@ platform, for `fullfsync`.
   `VACUUM INTO`, and if it can't be made, nothing starts. All pending steps run
   in one transaction, so a library is never between versions. A failure rolls
   back and the backup stays. A database from a newer build is refused untouched.
+  A backup is never overwritten, so a host passes `backupPath` as a function:
+  after an interrupted upgrade it is asked for another path. A fixed path is
+  tried once. The version is read again under the write lock, so two processes
+  can open one library; a commit made after the backup means a new backup, or no
+  upgrade.
+- **Errors:** the error reported is the one that happened, even if `ROLLBACK`
+  then fails. A `ROLLBACK` that didn't run is run before the next transaction.
 
 **Verified with Node's SQLite on Linux:** real `SIGKILL` during a transaction,
 during a migration, and during saves over three rounds: integrity ok, every
@@ -198,9 +267,16 @@ over Tauri IPC and the shell's connection, hard-killed during saves for 5 rounds
 integrity ok, WAL, `synchronous=2`, 2,532 of 2,532 revisions verify, head on the
 last saved revision.
 
-**Not verified:** power loss; macOS, Windows, iOS, and Android through the shell
-(the workflow step exists and has not run); `fullfsync` through the shell;
-migration through the shell.
+**Verified through the real shell in CI (2026-12-28, 3 kill rounds each):**
+Linux, 3,753 of 3,753 revisions verify; Windows, 1,349 of 1,349; macOS with a
+visible window, 1,979 of 1,979. On macOS with a hidden window the check page
+hangs while reading back, on `main` too (ADR 0006, open); the databases captured
+from two such hangs were intact, every revision verifying. The package tests,
+SQLite included, pass on Windows and macOS.
+
+**Not verified:** power loss; the library under test on Android, and on real
+iOS or Android devices; `fullfsync` through the shell; migration through the
+shell; the editing session through the shell anywhere but Linux.
 
 ## Not done
 

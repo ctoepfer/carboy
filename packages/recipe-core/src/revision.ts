@@ -89,14 +89,29 @@ export function createRevision(meta: NewRevision, content: Content): Revision {
     created_at: meta.created_at,
     origin: meta.origin,
   };
-  const collisions: RevisionIssue[] = [];
-  const normalizedContent = nfcDeep(content, "/content", collisions) as Content;
-  const issues = [...collisions, ...envelopeIssues(envelope), ...hashedPartIssues(normalizedContent, "/content")];
+  const { content: normalizedContent, issues: contentIssues } = normalizeContent(content, "/content");
+  const issues = [...envelopeIssues(envelope), ...contentIssues];
   if (issues.length > 0) throw new RevisionError(issues);
   return {
     envelope: { ...envelope, content_hash: contentHash(envelope, normalizedContent) },
     content: normalizedContent,
   };
+}
+
+/**
+ * Why createRevision would refuse this content, or nothing. Editors and draft
+ * stores check it too, so nothing is accepted that can never be saved (text
+ * cut in the middle of a surrogate pair, for example).
+ */
+export function unsavableContentIssues(content: Content, path = "/content"): readonly RevisionIssue[] {
+  return normalizeContent(content, path).issues;
+}
+
+/** The content as createRevision writes it (NFC), with every violation of the document rules. */
+function normalizeContent(content: Content, path: string): { readonly content: Content; readonly issues: readonly RevisionIssue[] } {
+  const collisions: RevisionIssue[] = [];
+  const normalized = nfcDeep(content, path, collisions) as Content;
+  return { content: normalized, issues: [...collisions, ...hashedPartIssues(normalized, path)] };
 }
 
 export type VerifyResult =
