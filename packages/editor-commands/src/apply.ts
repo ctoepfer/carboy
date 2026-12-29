@@ -1,6 +1,7 @@
 import { SCHEMA_VERSION, beverageAdvisories, calculateStatistics, checkSchemaVersion, scaleRecipe, unsavableContentIssues, validateContent, type CalculatedStatistic, type Content } from "@carboy/recipe-core";
 import { CommandError, type Diagnostic } from "./diagnostics.js";
 import { diffContent, type Diff } from "./diff.js";
+import { hasControlCharacter } from "./name.js";
 import { CHANNEL_ORIGIN, OPS, PRESENTATION_OPS, commandProvenance, type Channel } from "./ops.js";
 import { clone, isObject, type Obj } from "./util.js";
 
@@ -14,6 +15,12 @@ export interface ApplyOptions {
   readonly channel: Channel;
   /** The content schema version the commands target (§10). Defaults to this build's. */
   readonly schema_version?: string;
+  /**
+   * The commands are steps of a stored undo history, accepted when they were
+   * made: rules for new edits that came later (a name's characters) don't
+   * apply, or older drafts could not be resumed.
+   */
+  readonly replay?: boolean;
 }
 
 export type ApplyResult =
@@ -70,6 +77,7 @@ export function applyCommands(base: Content, commands: readonly unknown[], optio
     ...validateContent(work, ""),
     ...unsavableContentIssues(work as Content, ""),
     ...checkSchemaVersion(work, version, "").map((v) => ({ code: v.code, path: v.path, message: v.message })),
+    ...(options.replay === true ? [] : newNameIssues(base, work)),
   ];
   if (issues.length > 0) {
     return {
@@ -97,6 +105,13 @@ export function applyCommands(base: Content, commands: readonly unknown[], optio
     ...(macros ? { expanded_commands: expanded } : {}),
     diagnostics,
   };
+}
+
+/** A name already there may stay as it is; a changed one holds no control characters. */
+function newNameIssues(base: Content, work: Obj): { code: string; path: string; message: string }[] {
+  const name = work["name"];
+  if (typeof name !== "string" || name === (base as unknown as Obj)["name"] || !hasControlCharacter(name)) return [];
+  return [{ code: "control-character", path: "/name", message: "a recipe name can't contain control characters, such as tabs or line breaks" }];
 }
 
 function applyOne(work: Obj, cmd: Obj, channel: Channel, minor: number): void {

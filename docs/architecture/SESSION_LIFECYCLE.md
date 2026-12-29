@@ -113,7 +113,9 @@ whatever was stored is offered at the next start (`recoverable(library)`).
   `copyName(name)`, which should come from the message catalog; the fallback is
   "Name (Copy)". Offer the name for editing first. The session, its recipe and
   its draft don't change. On `outcome-unknown`, ask again **with the same name**:
-  that never makes a second copy.
+  that never makes a second copy. A chosen name with control characters is
+  refused (`invalid-name`), as in `newRecipe`; the offered name is always
+  accepted, even when the original's name is older than that rule.
 - `openCurrent()` goes to the current revision and removes the draft. It
   refuses (`unsaved-work`) until the work on screen is confirmed stored as a
   copy, or the user agrees to lose it (`discardUnsaved`). Editing after the copy

@@ -1,5 +1,5 @@
 import { SCHEMA_VERSION, canonicalize, createRevision, requiredSchemaVersion, type Content, type Json, type Revision, type SchemaUse } from "@carboy/recipe-core";
-import { applyCommands, createUndoHistory, emptyTemplate, type Diagnostic, type HistoryState, type UndoHistory } from "@carboy/editor-commands";
+import { applyCommands, createUndoHistory, emptyTemplate, hasControlCharacter, type Diagnostic, type HistoryState, type UndoHistory } from "@carboy/editor-commands";
 import { LibraryError, createAutosave, notifyObserver, readDraftBackup, type AutosaveStatus, type DraftContent, type DraftSummary, type RecipeRepository, type SaveResult, type StoredDraft } from "@carboy/recipe-library";
 
 // One open recipe's editing session (Phase 3: unsaved-draft behaviour and
@@ -51,7 +51,7 @@ function historySchema(state: HistoryState, known: WeakMap<readonly Json[], stri
   if (!state.entries.every((e) => known.has(e))) {
     let content = state.start;
     for (const entry of state.entries) {
-      const r = applyCommands(content, entry, { channel: "editor" });
+      const r = applyCommands(content, entry, { channel: "editor", replay: true });
       if (r.status === "rejected") return SCHEMA; // can't happen for a replayable history; fall back to the widest stamp
       content = r.content;
       known.set(entry, requiredSchemaVersion(content).version);
@@ -183,7 +183,8 @@ export interface RecipeSession {
   /**
    * Save the content at once as the first revision of a new recipe, which
    * records where it came from. Everything but the name is kept; without
-   * `name` it is the host's `copyName`. This session, its recipe, and its draft
+   * `name` it is the host's `copyName`. A chosen name can be refused
+   * (`invalid-name`). This session, its recipe, and its draft
    * don't change: only openCurrent() or discard() removes the draft, and
    * openCurrent() counts the work as kept only once the copy is known to be stored.
    */
@@ -289,8 +290,14 @@ function exclusive<T>(library: RecipeRepository, recipeId: string, fn: () => Pro
   return next;
 }
 
+/** Refuses a name chosen now that holds a control character (`invalid-name`). */
+function checkNewName(name: string): void {
+  if (hasControlCharacter(name)) throw new LibraryError("invalid-name", "a recipe name can't contain control characters, such as tabs or line breaks");
+}
+
 /** Start a recipe that has never been saved. Nothing is stored until the first edit. */
 export function newRecipe(host: SessionHost, beverage: string, name: string): RecipeSession {
+  checkNewName(name);
   const start = emptyTemplate(beverage, name);
   return session(host, { recipeId: host.newId(), base: { kind: "never-saved" }, history: createUndoHistory({ start, entries: [], applied: 0 }), began: start, sequence: null });
 }
@@ -381,7 +388,7 @@ async function findDraft(library: RecipeRepository, recipeId: string): Promise<F
 function replayable(state: HistoryState): HistoryState["entries"] {
   let content = createUndoHistory({ ...state, entries: state.entries.slice(0, state.applied) }).content;
   for (let i = state.applied; i < state.entries.length; i++) {
-    const r = applyCommands(content, state.entries[i]!, { channel: "editor" });
+    const r = applyCommands(content, state.entries[i]!, { channel: "editor", replay: true });
     if (r.status === "rejected") return state.entries.slice(0, i);
     content = r.content;
   }
@@ -739,7 +746,10 @@ function session(host: SessionHost, init: Start): RecipeSession {
       during("copying", async () => {
         const of = history.content;
         const original = (of as unknown as { name: string }).name;
-        const name = options.name ?? host.copyName?.(original) ?? `${original} (Copy)`;
+        const offered = host.copyName?.(original) ?? `${original} (Copy)`;
+        const name = options.name ?? offered;
+        // The offered name repeats the original's, which may be older than the rule: that never stops work being kept.
+        if (name !== offered) checkNewName(name);
         if (!copy || copy.name !== name || !same(copy.of, of)) {
           const parent = baseRevision();
           const content = {
