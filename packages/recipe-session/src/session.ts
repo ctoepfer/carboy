@@ -71,6 +71,8 @@ export interface SessionHost {
   readonly debounceMs?: number;
   readonly setTimer?: (fn: () => void, ms: number) => unknown;
   readonly clearTimer?: (handle: unknown) => void;
+  /** The name keepAsCopy() gives a copy when none is chosen, in the user's language. Default: "Name (Copy)". */
+  readonly copyName?: (name: string) => string;
   /** Observes every change of the session's visible state. An error it throws goes to onObserverError and changes nothing here. */
   readonly onChange?: (session: RecipeSession) => void;
   /** Default: the host's reportError, or console. */
@@ -173,8 +175,11 @@ export interface RecipeSession {
    */
   openCurrent(options?: { readonly discardUnsaved?: boolean }): Promise<OpenCurrentOutcome>;
   /**
-   * Save the content as the first revision of a new recipe, which records
-   * where it came from. This session and its recipe don't change.
+   * Save the content at once as the first revision of a new recipe, which
+   * records where it came from. Everything but the name is kept; without
+   * `name` it is the host's `copyName`. This session, its recipe, and its draft
+   * don't change: only openCurrent() or discard() removes the draft, and
+   * openCurrent() counts the work as kept only once the copy is known to be stored.
    */
   keepAsCopy(options?: { readonly name?: string }): Promise<CopyResult>;
   /**
@@ -474,7 +479,7 @@ function session(host: SessionHost, init: Start): RecipeSession {
   /** Only matters for a never-saved recipe; a resumed draft counts as edited. */
   let edited = init.sequence !== null;
   /** The last copy made or attempted, so asking again never makes two. */
-  let copy: { readonly revision: Revision; readonly of: Content; readonly name: string | undefined; readonly done: boolean } | undefined;
+  let copy: { readonly revision: Revision; readonly of: Content; readonly name: string; readonly done: boolean } | undefined;
 
   const notify = () => notifyObserver(host.onChange && (() => host.onChange!(self)), host.onObserverError);
   const autosave = createAutosave(library, {
@@ -688,15 +693,17 @@ function session(host: SessionHost, init: Start): RecipeSession {
     keepAsCopy: (options = {}) =>
       during("copying", async () => {
         const of = history.content;
-        if (!copy || copy.name !== options.name || !same(copy.of, of)) {
+        const original = (of as unknown as { name: string }).name;
+        const name = options.name ?? host.copyName?.(original) ?? `${original} (Copy)`;
+        if (!copy || copy.name !== name || !same(copy.of, of)) {
           const parent = baseRevision();
           const content = {
             ...of,
-            ...(options.name !== undefined ? { name: options.name } : {}),
+            name,
             ...(parent !== null ? { lineage: { copied_from: { recipe_id: recipeId, revision_id: parent } } } : {}),
           };
           // A new recipe, so this build's schema, like any recipe saved for the first time.
-          copy = { revision: createRevision({ schema_version: SCHEMA, recipe_id: host.newId(), revision_id: host.newId(), parents: [], created_at: iso(), origin: "user_edit" }, content), of, name: options.name, done: false };
+          copy = { revision: createRevision({ schema_version: SCHEMA, recipe_id: host.newId(), revision_id: host.newId(), parents: [], created_at: iso(), origin: "user_edit" }, content), of, name, done: false };
         }
         const { recipe_id, revision_id } = copy.revision.envelope;
         try {

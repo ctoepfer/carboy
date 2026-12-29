@@ -33,7 +33,7 @@ async function world() {
   first.edit(rename("base"));
   await first.save();
   const { session } = await openRecipe(h, first.recipeId);
-  const w = { h, real, gates, session, sessions: [session], id: first.recipeId, n: 0, typed: false, asked: 0, foreign: false, errors: [] };
+  const w = { h, real, gates, session, sessions: [session], id: first.recipeId, n: 0, typed: false, asked: 0, foreign: false, left: [], errors: [] };
   w.release = () => { open = true; };
   open = false;
   return w;
@@ -51,6 +51,13 @@ const actions = (fault) => ({
   timer: [(w) => w.typed, (w) => { w.typed = false; w.h.advance(750); }],
   save: [(w) => ready(w) && w.session.state === "unsaved", (w) => start(w, w.session.save())],
   discard: [ready, (w) => start(w, w.session.discard())],
+  copy: [(w) => ready(w) && w.session.hasUnsavedWork, (w) => start(w, w.session.keepAsCopy())],
+  // Without permission to drop anything: what was on screen must be saved somewhere.
+  current: [ready, (w) => {
+    const s = w.session;
+    const work = s.hasUnsavedWork ? s.content.name : undefined;
+    start(w, s.openCurrent().then((r) => { if (r.status === "opened" && work !== undefined) w.left.push(work); }));
+  }],
   // Leave and come back without waiting: the new session replaces the old one.
   reopen: [(w) => w.asked === 0, (w) => {
     w.asked++;
@@ -106,12 +113,14 @@ async function check(A, sequence, fault) {
     } else if (status === "conflict" || last.state === "stale") {
       // The two ways out: the work survives as a copy, and the session can be left.
       const copy = await last.keepAsCopy();
-      if ((await w.real.open(copy.recipe_id)).revision.content.name !== probe) problems.push("the copy isn't the work");
+      if ((await w.real.open(copy.recipe_id)).revision.content.name !== `${probe} (Copy)`) problems.push("the copy isn't the work");
       if ((await last.close()).status !== "closed") problems.push("can't be closed once copied");
       const again = await openRecipe(w.h, w.id).catch((e) => e);
       if (!["opened", "draft-found"].includes(again.status)) problems.push(`can't be opened again: ${again.code}`);
     } else if ((await last.save().catch((e) => e)).status !== "saved") problems.push("neither savable nor in conflict");
   }
+  const names = new Set((await w.real.list()).map((r) => r.name));
+  for (const name of w.left) if (!names.has(`${name} (Copy)`)) problems.push("unsaved work was left without a stored copy");
   // No session that was replaced writes again.
   const before = JSON.stringify(await disk());
   for (const x of w.sessions) if (x.phase === "closed") x.edit(rename("ghost"));

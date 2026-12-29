@@ -213,6 +213,54 @@ test("keep as a copy, then open the current version: both survive", async () => 
   assert.equal((await s.save()).status, "saved");
 });
 
+test("a copy is a new recipe, named as one in the host's words, with everything else kept", async () => {
+  const { s, other, recipeId } = await saved({ copyName: (name) => `${name} (Kopie)` });
+  s.edit(note(1));
+  s.edit([{ op: "add_ingredient", id: id(910_000), kind: "hop", name: "Saaz" }]);
+  const copy = await s.keepAsCopy();
+  const kept = (await other.open(copy.recipe_id)).revision;
+  const { name, lineage, ...rest } = kept.content;
+  const { name: original, ...work } = s.content;
+  assert.deepEqual([name, original], ["Saved (Kopie)", "Saved"]);
+  assert.deepEqual(rest, work, "nothing else changed");
+  assert.equal(lineage.copied_from.recipe_id, recipeId);
+  assert.notEqual(copy.recipe_id, recipeId);
+  assert.notEqual(copy.revision_id, s.baseRevision);
+});
+
+test("a copy without a host's name for it is still distinguishable; a given name is used as it is", async () => {
+  const { s, other } = await saved();
+  s.edit(note(1));
+  const nameOf = async (c) => (await other.open(c.recipe_id)).revision.content.name;
+  assert.equal(await nameOf(await s.keepAsCopy()), "Saved (Copy)");
+  assert.equal(await nameOf(await s.keepAsCopy({ name: "Winter version" })), "Winter version");
+});
+
+test("the source draft stays until the copy is confirmed, and after it", async () => {
+  const { s, w, other, recipeId } = await saved();
+  const head = await saveElsewhere(other, recipeId, "Newer");
+  s.edit(note(1));
+  await s.flush();
+  const draft = async () => JSON.stringify(await other.openDraft(recipeId));
+  const before = await draft();
+  // Certainly not saved, then saved without a reply while storage can't be read.
+  w.plan.push("before");
+  await assert.rejects(s.keepAsCopy(), /not written/);
+  assert.deepEqual([await draft(), await s.openCurrent()], [before, { status: "unsaved-work" }]);
+  w.plan.push("after");
+  w.offline = true;
+  assert.equal(await code(s.keepAsCopy()), "outcome-unknown");
+  w.offline = false;
+  assert.deepEqual([await draft(), await s.openCurrent()], [before, { status: "unsaved-work" }], "not confirmed, so not relied on");
+  // A name the library refuses.
+  assert.notEqual(await code(s.keepAsCopy({ name: " " })), "no error");
+  assert.equal(await draft(), before);
+  await s.keepAsCopy();
+  assert.equal(await draft(), before, "copying never removes it");
+  assert.deepEqual(await s.openCurrent(), { status: "opened" });
+  assert.deepEqual([s.baseRevision, await other.openDraft(recipeId)], [head, undefined]);
+});
+
 test("work done after the copy is not covered by it", async () => {
   const { s, other, recipeId } = await saved();
   await saveElsewhere(other, recipeId, "Newer");
@@ -265,7 +313,7 @@ test("another writer's draft is a conflict: never overwritten or removed, and th
   assert.equal(await code(openRecipe(h, recipeId)), "session-busy");
   assert.equal(s.content.name, "Mine");
   const copy = await s.keepAsCopy();
-  assert.equal((await other.open(copy.recipe_id)).revision.content.name, "Mine");
+  assert.equal((await other.open(copy.recipe_id)).revision.content.name, "Mine (Copy)");
   const offer = await openRecipe(h, recipeId); // the copy is safe, so this session can be closed
   assert.equal(offer.draft.name, "Theirs");
 });
