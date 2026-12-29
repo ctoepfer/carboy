@@ -245,6 +245,37 @@ test("discarding a never-saved recipe after more than 100 edits goes back to whe
   assert.deepEqual([t.state, t.content.notes.length, t.content.name], ["new", 0, "Template"]);
 });
 
+test("undoing while a save's outcome is unknown is itself unsaved work, and is stored, if the save turns out to have happened", async () => {
+  const { s, h, w, other, recipeId } = await saved();
+  s.edit(rename("Mine"));
+  await s.flush();
+  w.plan.push("after");
+  w.offline = true;
+  assert.equal(await code(s.save()), "outcome-unknown");
+  w.offline = false;
+  assert.equal(s.undo(), true); // back to what this session believes is saved, and storage can answer again
+  assert.equal(await s.flush(), "saved");
+  assert.deepEqual([s.content.name, s.state, (await other.open(recipeId)).revision.content.name], ["Saved", "unsaved", "Mine"]);
+  assert.equal((await other.openDraft(recipeId))?.content.name, "Saved", "`saved` means it survives a crash");
+  assert.equal((await openRecipe(h, recipeId)).status, "draft-found");
+});
+
+test("returning to exactly what an uncertain save wrote leaves no draft once the save is found", async () => {
+  const { s, w, other } = await saved();
+  s.edit(rename("Mine"));
+  await s.flush();
+  w.plan.push("after");
+  w.offline = true;
+  await code(s.save());
+  s.edit(note(1), { field: "f" });
+  s.undo();
+  assert.equal(await s.flush(), "unknown");
+  w.offline = false;
+  assert.equal(await s.retry(), "saved");
+  assert.equal(s.state, "clean");
+  assert.deepEqual(await recoverable(other), []);
+});
+
 // ---- the recipe changed elsewhere
 
 test("a stale session never looks clean; openCurrent won't drop unsaved work, and says what is in the way", async () => {

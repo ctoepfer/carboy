@@ -13,7 +13,7 @@ const totals = { sequences: 0, problems: 0 };
 const jobs = [];
 // Many small parts, because some take much longer than others.
 const PARTS = 8;
-for (const fault of ["none", "failed", "lost", "elsewhere"]) for (let s = 0; s < PARTS; s++) jobs.push([depth, fault, s, PARTS]);
+for (const fault of ["none", "failed", "lost", "elsewhere", "unreadable"]) for (let s = 0; s < PARTS; s++) jobs.push([depth, fault, s, PARTS]);
 const queue = jobs.values();
 await Promise.all(Array.from({ length: shards }, async () => {
   for (const args of queue) {
