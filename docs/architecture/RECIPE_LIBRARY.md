@@ -137,7 +137,9 @@ it from the UI (React, D-010). `newRecipe(host, beverage, name)` and
   - *Content damaged:* can be discarded but not resumed.
   - *Written by a newer version, or editing a revision that was:* offered with
     `newerSchema` and left exactly as stored until the user discards it, so it
-    can be recovered in a version that reads that schema.
+    can be recovered in a version that reads that schema. The library refuses
+    to replace it or to remove it with a save (`unreadable-draft`). An opaque
+    backup is proposed in [SESSION_LIFECYCLE §7](SESSION_LIFECYCLE.md#7-drafts-from-a-newer-version-and-a-proposed-backup).
   - Declining the draft of a never-saved recipe gives `discarded`: there is no
     recipe left to open.
 - **Nothing to recover, no draft (owner, 2026-12-28).** When undo, or any edit,
@@ -155,9 +157,11 @@ it from the UI (React, D-010). `newRecipe(host, beverage, name)` and
   - `openCurrent()` moves to the current revision. It refuses (`unsaved-work`)
     while there is work that hasn't been kept as a copy, unless `discardUnsaved`
     says to drop it, and never removes another writer's draft (`draft-found`).
-  - `keepAsCopy({ name })` saves the content as the first revision of a new
-    recipe, with `lineage.copied_from` naming where it came from
-    (RECIPE_SCHEMA §2). The session and its recipe don't change.
+  - `keepAsCopy({ name })` saves the content at once as the first revision of a
+    new recipe, with `lineage.copied_from` naming where it came from
+    (RECIPE_SCHEMA §2). Without a name it takes the host's localized
+    `copyName`, or "Name (Copy)". The session, its recipe and its draft don't
+    change; `openCurrent()` relies on the copy only once it is known to be stored.
 - **Discard** drops the unsaved work and goes to the recipe's *current* revision,
   or, for a never-saved recipe, back to where it began. If it fails, the work stays.
 - **Closing.** `close()` writes pending work, then ends the session: no timer,
@@ -190,9 +194,13 @@ it from the UI (React, D-010). `newRecipe(host, beverage, name)` and
   clock.
 
 **Checked by** a model of the transition function against a model of storage, and
-by `test/interleavings.mjs`, which runs every sequence of up to four actions (more
-by hand) on real sessions, with writes that are slow, fail, or lose their reply,
-and with another writer.
+by `test/interleavings.mjs`, which runs every sequence of up to four actions on real
+sessions, with writes that are slow, fail, or lose their reply, and with another
+writer. `npm run check:interleavings` goes to five (or deeper), and
+`npm run check:defects` plants known defects and fails unless the tests notice
+each one. Both run on every pull request.
+
+What an interface does with all this: [SESSION_LIFECYCLE.md](SESSION_LIFECYCLE.md).
 
 Not yet: "Undo discard" (UI_DESIGN §3.2), rebasing a stale draft, the upgrade
 confirmation dialog, and any UI.

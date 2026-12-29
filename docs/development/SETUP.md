@@ -18,7 +18,14 @@ so prefer a current LTS) and npm.
 ```bash
 npm install     # once, at the repository root
 npm test        # builds and tests every package
+npm run check:defects         # plants known session and storage defects; the tests must notice each
+npm run check:interleavings   # every sequence of five session actions, with failing and lost writes
+node tools/session-checks/interleavings.mjs 6   # deeper; minutes, on all processors
 ```
+
+CI runs the first three on pull requests (Linux). The package tests on Windows
+and macOS, and the shell checks, are in the manually started `phase1-spike`
+workflow.
 
 Recipe Core compiles without DOM or Node types, so a browser or Node API
 in `packages/recipe-core/src` is a compile error
