@@ -68,7 +68,7 @@ def rfc_sample_check() -> list[str]:
 
 def draft_backup_check() -> list[str]:
     problems = []
-    files = sorted((ROOT / "fixtures" / "draft-backup").glob("*.carboydraft"))
+    files = sorted((ROOT / "fixtures" / "draft-backup").glob("*.recipedraft"))
     for path in files:
         raw = path.read_bytes()
         doc = json.loads(raw)

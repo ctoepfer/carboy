@@ -10,15 +10,17 @@ One recipe's unsaved work, copied out exactly as it is stored. Its main use: thi
 version can't read a draft that a newer version wrote, and the user wants to edit
 the recipe here without losing that work.
 
-It isn't a recipe file. A saved revision is exchanged as a native file
+**It needs the original recipe.** The file holds the draft and only the id of the
+revision the draft started from, not the recipe or that revision (§5). It isn't a
+recipe file. A saved revision is exchanged as a native file
 ([RECIPE_FORMAT.md](RECIPE_FORMAT.md)).
 
 ## 1. Format
 
 | | |
 |---|---|
-| Extension | `.carboydraft` |
-| Media type | `application/vnd.carboy.draft+json` (proposed; not registered with IANA) |
+| Extension | `.recipedraft` |
+| Media type | `application/vnd.recipe-draft+json` (proposed; not registered with IANA) |
 | Encoding | UTF-8, no byte order mark |
 
 ```json
@@ -107,10 +109,27 @@ is stored exactly as it was.
 A refusal stores nothing. Restoring never changes a saved recipe or its revisions,
 and never changes the file: tell the user to keep it.
 
-## 5. Limits
+## 5. What a backup depends on
 
-- A backup holds the draft only, not the recipe's revisions. On another computer
-  the recipe has to be there first, with the revision the draft starts from.
+A backup isn't a copy of the recipe, and isn't enough to rebuild one elsewhere.
+
+| The draft was of | Restoring needs, in this library |
+|---|---|
+| A saved recipe | The recipe (`recipe_id`), not deleted, and the revision the draft started from (`base_revision`). Either one missing is `not-found` |
+| A recipe never saved (`base_revision` null) | That the recipe still isn't saved. The backup is complete by itself |
+
+- The base revision is needed because the draft is compared with it, and a save
+  records it as the parent. No other revision takes its place, however similar.
+- Later revisions don't matter: the draft comes back as stale.
+- **Permanently deleting the recipe makes its draft backups unusable here.** On
+  another computer, or in a new library, the recipe has to be there first, with
+  its original ids. A copy of the recipe has new ids, so it doesn't count.
+- When offering a backup, say that it goes with this recipe and doesn't replace a
+  backup of the library. A refused file stays good: with the recipe and revision
+  back in place, it restores.
+
+## 6. Limits
+
 - A refused backup (`not-found`, `recipe-exists`, `invalid-draft`) can't yet be
   opened as a separate recipe.
 - Not built: the save and open dialogs, file associations, and any UI.

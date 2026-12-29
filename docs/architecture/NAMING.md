@@ -48,7 +48,7 @@ UI text never contains a typed-in product name.
 | Repository names | `ctoepfer/carboy`, `ctoepfer/carboy-bridge` | D-004 |
 | Package namespace | Pending; uses the codename, chosen with the toolchain | ADR 0004 / Phase 1 |
 | Native recipe file extension and media type | Pending; brand-neutral | D-016 (Phase 0) |
-| Draft backup extension and media type | `.carboydraft`, `application/vnd.carboy.draft+json` (media type proposed, not registered). **Contain the codename,** which rules 2 and 3 otherwise exclude; chosen by the owner. They never follow a rebrand. The `format` name inside the file is neutral: `recipe-draft-backup` | D-050 ([DRAFT_BACKUP.md](DRAFT_BACKUP.md)) |
+| Draft backup extension, media type and `format` | `.recipedraft`, `application/vnd.recipe-draft+json` (proposed, not registered), `recipe-draft-backup`; brand-neutral, and a test keeps the codename out | D-050 ([DRAFT_BACKUP.md](DRAFT_BACKUP.md)) |
 | Schema `$id` base | Pending; brand-neutral | Recipe schema v0 (Phase 0) |
 | OS application/bundle IDs, URL scheme, data-folder names | **Not created**; review conventions first | Phase 1 review, ADR before Phase 6 |
 | Sync API base path and version | Proposed: `{service base}/sync/v0` ([SYNC_PROTOCOL.md](SYNC_PROTOCOL.md)); AI tool names proposed in [AI_TOOLS.md](AI_TOOLS.md) | Sync protocol and tool surface (Phase 13 / Phase 8) |

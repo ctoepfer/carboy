@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { canonicalSha256, createRevision, validateContent } from "@carboy/recipe-core";
 import { writeNative } from "@carboy/recipe-format";
 import { readFileSync } from "node:fs";
-import { DRAFT_BACKUP_VERSION, LibraryError, createLibrary, readDraftBackup } from "../dist/index.js";
+import { DRAFT_BACKUP_EXTENSION, DRAFT_BACKUP_FORMAT, DRAFT_BACKUP_MEDIA_TYPE, DRAFT_BACKUP_VERSION, LibraryError, createLibrary, readDraftBackup } from "../dist/index.js";
 
 export const U = (n) => `0192f3a0-0000-7000-8000-${String(n).padStart(12, "0")}`;
 export const AT = "2026-11-06T00:00:00.000Z";
@@ -26,7 +26,7 @@ const code = async (promise) => {
   return "no error";
 };
 
-const sample = (file) => readFileSync(new URL(`../../../fixtures/draft-backup/${file}.carboydraft`, import.meta.url), "utf8");
+const sample = (file) => readFileSync(new URL(`../../../fixtures/draft-backup/${file}.recipedraft`, import.meta.url), "utf8");
 /** A backup changed by `change` and given a matching checksum, as a tool or an attacker could. */
 const forged = (text, change) => {
   const { checksum, ...body } = JSON.parse(text);
@@ -408,6 +408,15 @@ export function conformance(name, makeStore) {
     await other.save(rev(R1, C, []));
     assert.equal(await code(other.restoreDraft(text)), "not-found", "nor the revision it starts from");
     assert.deepEqual(await other.drafts(), []);
+
+    // The refused file stays good: it restores once its recipe is there again, and not after a purge.
+    const third = createLibrary(await makeStore());
+    assert.equal(await code(third.restoreDraft(text)), "not-found");
+    await third.save(rev(R1, A, []));
+    assert.equal((await third.restoreDraft(text)).status, "restored");
+    await third.remove(R1, AT);
+    await third.purge(R1);
+    assert.equal(await code(third.restoreDraft(text)), "not-found");
   });
 
   test(`${name}: any change to a backup is noticed, and nothing is stored`, async () => {
@@ -461,6 +470,12 @@ export function conformance(name, makeStore) {
     const lib = createLibrary(await makeStore.faulty("putDraft"));
     await assert.rejects(lib.restoreDraft(good), /injected/);
     assert.deepEqual(await lib.drafts(), []);
+  });
+
+  test(`${name}: a backup's permanent names say what it holds, never the codename (NAMING rules 2 and 3)`, async () => {
+    const names = [DRAFT_BACKUP_EXTENSION, DRAFT_BACKUP_MEDIA_TYPE, DRAFT_BACKUP_FORMAT];
+    assert.deepEqual(names, [".recipedraft", "application/vnd.recipe-draft+json", "recipe-draft-backup"]);
+    for (const text of [...names, sample("v1-never-saved")]) assert.doesNotMatch(text, /carboy/i);
   });
 
   test(`${name}: format 1 files stay readable, and are written byte for byte the same`, async () => {

@@ -9,8 +9,8 @@ import { LibraryError, type DraftBackup, type DraftRow } from "./contract.js";
 export const DRAFT_BACKUP_FORMAT = "recipe-draft-backup";
 /** The newest format this build reads, and the one it writes. */
 export const DRAFT_BACKUP_VERSION = 1;
-export const DRAFT_BACKUP_EXTENSION = ".carboydraft";
-export const DRAFT_BACKUP_MEDIA_TYPE = "application/vnd.carboy.draft+json";
+export const DRAFT_BACKUP_EXTENSION = ".recipedraft";
+export const DRAFT_BACKUP_MEDIA_TYPE = "application/vnd.recipe-draft+json";
 
 type Row = Omit<DraftRow, "sequence">;
 const TEXT = ["recipe_id", "schema_version", "name", "content", "history_start", "history", "updated_at"] as const;

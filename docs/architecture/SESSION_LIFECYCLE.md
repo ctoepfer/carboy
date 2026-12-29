@@ -155,7 +155,8 @@ While such a draft is there, this version can't edit the recipe. So that the way
 out isn't only a permanent one, offer a backup (owner, 2026-12-29):
 
 1. *Save a copy of the draft…* → `offer.backup()` gives the text of a
-   `.carboydraft` file. Say that it isn't encrypted and includes undo history.
+   `.recipedraft` file. Say that it isn't encrypted, includes undo
+   history, and can only be restored while this recipe is in the library.
 2. Confirm the file was written: read it back through `readDraftBackup`.
 3. *Discard permanently…* → ask, then `discard({ discardUnsaved: true })`. **The
    backup is offered, not required.** Without one, say plainly that the unsaved
