@@ -506,6 +506,12 @@ function session(host: SessionHost, init: Start): RecipeSession {
     },
     onCommitted: (r, head) => {
       base = { kind: "saved", revision: r.envelope.revision_id, schema: r.envelope.schema_version, content: r.content, head };
+      // Found only now, after more work: what must be stored for that work depends on the new base.
+      // Without this, an undo back to the old base would count as nothing to store.
+      if (autosave.state.kind === "checking" && autosave.state.next) {
+        if (atBase()) autosave.cleared(recipeId, "discrete");
+        else autosave.changed(draftNow(), "discrete");
+      }
     },
   });
   const known = new WeakMap<readonly Json[], string>();

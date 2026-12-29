@@ -197,8 +197,8 @@ it from the UI (React, D-010). `newRecipe(host, beverage, name)` and
 
 **Checked by** a model of the transition function against a model of storage, and
 by `test/interleavings.mjs`, which runs every sequence of up to four actions on real
-sessions, with writes that are slow, fail, or lose their reply, and with another
-writer. `npm run check:interleavings` goes to five (or deeper), and
+sessions, with writes that are slow, fail, or lose their reply, with storage that
+can't be read, and with another writer. `npm run check:interleavings` goes to five (or deeper), and
 `npm run check:defects` plants known defects and fails unless the tests notice
 each one. Both run on every pull request.
 

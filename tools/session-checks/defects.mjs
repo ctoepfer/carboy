@@ -46,6 +46,7 @@ const defects = [
   ["a lost reply is taken as a failure", AUTOSAVE, "return { outcome: { kind: \"uncertain\", error: e } };", "return { outcome: { kind: \"refused\", error: e, conflict: false } };", [T.interleavings, T.integrity]],
   ["a save found by reading storage doesn't move the base", AUTOSAVE, "else if (head !== null)", "else if (head !== null && effect.kind === \"run\")", [T.interleavings, T.integrity]],
   // The session.
+  ["an undo during an uncertain save isn't stored once the save is found", SESSION, "if (autosave.state.kind === \"checking\" && autosave.state.next)", "if (false)", [T.interleavings, T.integrity]],
   ["reopening leaves the old session live", SESSION, "if (slot.live && (await slot.live.close()).status !== \"closed\")", "if (false)", [T.interleavings, T.integrity]],
   ["undo to the saved recipe keeps the draft", SESSION, "if (atBase())\n            autosave.cleared(recipeId, kind);", "if (false)\n            autosave.cleared(recipeId, kind);", [T.interleavings, T.integrity]],
   ["discard in a stale session goes to the old revision", SESSION, "const to = isStale() ? await currentRevision(library, recipeId) : base;", "const to = base;", [T.integrity]],

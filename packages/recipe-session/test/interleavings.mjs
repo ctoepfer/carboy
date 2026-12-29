@@ -2,10 +2,12 @@
 // real library, with every write held until the sequence says how it ends:
 // ok, failed (nothing written), or lost (committed, but reported as an error).
 //
-//   node interleavings.mjs <depth> <none|failed|lost|elsewhere> [shard] [shards]
+//   node interleavings.mjs <depth> <none|failed|lost|elsewhere|unreadable> [shard] [shards]
 //
 // `elsewhere` adds another writer that saves the recipe and one that replaces
-// its draft. The test runs a shallow depth; run it by hand to go deeper.
+// its draft. `unreadable` starts with a save under way and storage that can't be
+// read, so an outcome can stay unknown while the user goes on; reads can come
+// back and fail again. The test runs a shallow depth; run it by hand to go deeper.
 import { createRevision } from "@carboy/recipe-core";
 import { createLibrary, memoryStore } from "@carboy/recipe-library";
 import { pathToFileURL } from "node:url";
@@ -15,7 +17,7 @@ import { host } from "./helpers.mjs";
 const rename = (name) => [{ op: "set_name", name }];
 const turn = () => new Promise((r) => setImmediate(r));
 
-async function world() {
+async function world(fault) {
   const store = memoryStore();
   const real = createLibrary(store);
   const gates = [];
@@ -28,18 +30,32 @@ async function world() {
     if (how === "lost") throw new Error("reply lost");
     return r;
   };
-  const h = host({ ...real, saveDraft: held("saveDraft"), save: held("save"), discardDraft: held("discardDraft") });
+  const w = { down: false };
+  const read = (name) => async (...a) => {
+    if (w.down) throw new Error("can't read");
+    return real[name](...a);
+  };
+  const reads = Object.fromEntries(["open", "openDraft", "openDraftContent", "drafts", "list"].map((n) => [n, read(n)]));
+  const h = host({ ...real, ...reads, saveDraft: held("saveDraft"), save: held("save"), discardDraft: held("discardDraft") });
   const first = newRecipe(h, "beer", "0");
   first.edit(rename("base"));
   await first.save();
   const { session } = await openRecipe(h, first.recipeId);
-  const w = { h, real, gates, session, sessions: [session], id: first.recipeId, n: 0, typed: false, asked: 0, foreign: false, left: [], errors: [] };
-  w.release = () => { open = true; };
+  Object.assign(w, { h, real, gates, session, sessions: [session], id: first.recipeId, n: 0, typed: false, asked: 0, foreign: false, left: [], errors: [] });
+  w.release = () => { open = true; w.down = false; };
+  if (fault === "unreadable") {
+    session.edit(rename("mine"));
+    await session.flush();
+    open = false;
+    w.down = true;
+    start(w, session.save());
+    await turn();
+  }
   open = false;
   return w;
 }
 const ready = (w) => w.session.phase === "open";
-const start = (w, p) => void p.catch((e) => { if (e.name !== "LibraryError" && !/not written|reply lost/.test(e.message)) w.errors.push(e); });
+const start = (w, p) => void p.catch((e) => { if (e.name !== "LibraryError" && !/not written|reply lost|can't read/.test(e.message)) w.errors.push(e); });
 const saveElsewhere = async (w) => {
   const r = (await w.real.open(w.id)).revision;
   await w.real.save(createRevision({ schema_version: r.envelope.schema_version, recipe_id: w.id, revision_id: `0192f3a0-0000-7000-8000-${String(800_000 + ++w.n)}`.replace(/(\d+)$/, (d) => d.padStart(12, "0")), parents: [r.envelope.revision_id], created_at: "2026-12-28T13:00:00.000Z", origin: "user_edit" }, { ...r.content, name: `x${w.n}` }));
@@ -65,6 +81,13 @@ const actions = (fault) => ({
   }],
   ok: [(w) => w.gates.length > 0, (w) => w.gates.shift()("ok")],
   ...(fault === "failed" || fault === "lost" ? { [fault]: [(w) => w.gates.length > 0, (w) => w.gates.shift()(fault)] } : {}),
+  ...(fault === "unreadable" ? {
+    lost: [(w) => w.gates.length > 0, (w) => w.gates.shift()("lost")],
+    failed: [(w) => w.gates.length > 0, (w) => w.gates.shift()("failed")],
+    "reads work": [(w) => w.down, (w) => { w.down = false; }],
+    "reads fail": [(w) => !w.down, (w) => { w.down = true; }],
+    retry: [(w) => w.session.saveStatus === "unknown", (w) => start(w, w.session.retry())],
+  } : {}),
   ...(fault === "elsewhere" ? {
     "saved elsewhere": [(w) => !w.foreign, async (w) => { w.foreign = true; await saveElsewhere(w); }],
     "draft elsewhere": [(w) => !w.foreign, async (w) => { w.foreign = true; const d = await w.real.openDraft(w.id); if (d) await w.real.saveDraft({ ...d, updated_at: "2026-12-28T14:00:00.000Z" }, d.sequence); }],
@@ -72,7 +95,7 @@ const actions = (fault) => ({
 });
 
 async function check(A, sequence, fault) {
-  const w = await world();
+  const w = await world(fault);
   const problems = [];
   for (const a of sequence) {
     await A[a][1](w);
@@ -92,7 +115,8 @@ async function check(A, sequence, fault) {
       if (fault !== "elsewhere" && s.content.name !== (d.draft ?? d.head)) problems.push(`shows ${s.content.name} as saved; stored ${d.draft ?? d.head}`);
       if (fault !== "elsewhere" && s.state === "clean" && d.draft !== undefined) problems.push("clean, with a draft stored");
     }
-    if (s.state === "clean" && fault !== "elsewhere" && d.head !== s.content.name) problems.push("clean, but not the current revision");
+    // While an outcome is unknown the session says so, and can't claim to match storage.
+    if (s.state === "clean" && s.saveStatus !== "unknown" && fault !== "elsewhere" && d.head !== s.content.name) problems.push("clean, but not the current revision");
     if (s.state === "stale" && fault !== "elsewhere") problems.push("stale with no other writer");
   }
   // Storage is healthy from here on: every write ends well.
@@ -120,7 +144,9 @@ async function check(A, sequence, fault) {
     } else if ((await last.save().catch((e) => e)).status !== "saved") problems.push("neither savable nor in conflict");
   }
   const names = new Set((await w.real.list()).map((r) => r.name));
-  for (const name of w.left) if (!names.has(`${name} (Copy)`)) problems.push("unsaved work was left without a stored copy");
+  // Or an uncertain save turned out to have happened.
+  const saved = new Set(await Promise.all((await w.real.revisions(w.id)).map(async (r) => (await w.real.open(w.id, r.revision_id)).revision.content.name)));
+  for (const name of w.left) if (!names.has(`${name} (Copy)`) && !saved.has(name)) problems.push("unsaved work was left without a stored copy");
   // No session that was replaced writes again.
   const before = JSON.stringify(await disk());
   for (const x of w.sessions) if (x.phase === "closed") x.edit(rename("ghost"));
