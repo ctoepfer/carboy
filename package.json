@@ -10,6 +10,7 @@
     "node": ">=20"
   },
   "scripts": {
+    "check:boundaries": "node --test tools/boundaries/check.test.mjs && node tools/boundaries/check.mjs",
     "build": "npm run build -w @carboy/recipe-core && npm run build --workspaces",
     "test": "npm run build && npm run test --workspaces"
   }
