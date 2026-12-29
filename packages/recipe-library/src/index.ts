@@ -1,5 +1,5 @@
 export { LibraryError } from "./contract.js";
-export type { Draft, DraftRow, DraftSummary, StoredDraft, LibraryErrorCode, LibraryStore, RecipeRepository, RecipeRow, RecipeSummary, RevisionRow, RevisionSummary, SaveResult, StoreTransaction } from "./contract.js";
+export type { Draft, DraftContent, DraftRow, DraftSummary, StoredDraft, LibraryErrorCode, LibraryStore, RecipeRepository, RecipeRow, RecipeSummary, RevisionRow, RevisionSummary, SaveResult, StoreTransaction } from "./contract.js";
 export { createLibrary } from "./library.js";
 export { memoryStore } from "./memory.js";
 export { LIBRARY_MIGRATIONS, openSqliteStore } from "./sqlite.js";
@@ -8,3 +8,6 @@ export { tauriDriver } from "./tauri.js";
 export type { Invoke } from "./tauri.js";
 export { AUTOSAVE_DEBOUNCE_MS, createAutosave } from "./autosave.js";
 export type { Autosave, AutosaveOptions, AutosaveStatus } from "./autosave.js";
+export { heldTarget, isRunning, needsTimer, transition } from "./autosave-state.js";
+export type { AutosaveEvent, AutosaveState, Effect, Next, Operation, Target, Transition } from "./autosave-state.js";
+export { notifyObserver } from "./observer.js";

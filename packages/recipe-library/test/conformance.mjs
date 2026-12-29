@@ -343,6 +343,35 @@ export function conformance(name, makeStore) {
     assert.equal(await lib.openDraft(R1), undefined);
   });
 
+  test(`${name}: a draft write reports the head, so a stale draft is noticed when it's written`, async () => {
+    const lib = await library();
+    await lib.save(rev(R1, A, []));
+    const first = await lib.saveDraft(draftOf(R1, A), null);
+    assert.equal(first.head, A);
+    await lib.save(rev(R1, B, [A], content("elsewhere")));
+    assert.equal((await lib.saveDraft(draftOf(R1, A), first.sequence)).head, B);
+    assert.equal((await lib.saveDraft(draftOf(R2, null), null)).head, null, "never saved");
+  });
+
+  test(`${name}: when only the undo history is damaged, the content can still be read`, async () => {
+    const store = await makeStore();
+    const lib = createLibrary(store);
+    await lib.save(rev(R1, A, []));
+    await lib.saveDraft(draftOf(R1, A, content("precious")), null);
+    const damage = (change) => store.transaction(async (tx) => { const { sequence, ...row } = await tx.getDraft(R1); await tx.putDraft({ ...row, ...change }); });
+    for (const change of [{ history: "not json" }, { history: "{}" }, { applied: 99 }, { history_start: "{}" }]) {
+      await damage({ history: "[]", applied: 0, history_start: JSON.stringify(content()), ...change });
+      assert.equal(await code(lib.openDraft(R1)), "unreadable-draft", JSON.stringify(change));
+      const found = await lib.openDraftContent(R1);
+      assert.deepEqual([found.content.name, found.base_revision, found.head], ["precious", A, A]);
+    }
+    await damage({ content: "{}" });
+    assert.equal(await code(lib.openDraftContent(R1)), "unreadable-draft", "damaged content is never offered");
+    await damage({ content: JSON.stringify(content()), schema_version: "0.99" });
+    assert.equal(await code(lib.openDraftContent(R1)), "unreadable-draft", "nor a newer version's");
+    assert.equal(await lib.openDraftContent(R2), undefined);
+  });
+
   test(`${name}: a damaged stored draft fails to open; it is never repaired or dropped`, async () => {
     const store = await makeStore();
     const lib = createLibrary(store);

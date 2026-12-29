@@ -1,6 +1,6 @@
 import { SCHEMA_VERSION, checkSchemaVersion, isUuid, unsavableContentIssues, validateContent, type Content, type Json, type Revision } from "@carboy/recipe-core";
 import { readNative, writeNative, type ReadResult } from "@carboy/recipe-format";
-import { LibraryError, type Draft, type DraftRow, type DraftSummary, type LibraryStore, type RecipeRepository, type RecipeRow, type RecipeSummary, type RevisionRow, type RevisionSummary, type SaveResult, type StoredDraft, type StoreTransaction } from "./contract.js";
+import { LibraryError, type Draft, type DraftContent, type DraftRow, type DraftSummary, type LibraryStore, type RecipeRepository, type RecipeRow, type RecipeSummary, type RevisionRow, type RevisionSummary, type SaveResult, type StoredDraft, type StoreTransaction } from "./contract.js";
 
 // Every rule of the repository contract, once, above any store. Revisions are
 // immutable and written whole. A recipe's history is linear for now: a save
@@ -17,6 +17,14 @@ export function createLibrary(store: LibraryStore): RecipeRepository {
     if (row.deleted_at !== null) throw new LibraryError("recipe-deleted", "this recipe is deleted; restore it first", { recipe_id: recipeId });
     return row;
   };
+  const findDraft = (recipeId: string) =>
+    store.transaction(async (tx) => {
+      const row = await tx.getDraft(recipeId);
+      if (!row) return undefined;
+      const recipe = await tx.getRecipe(recipeId);
+      if (recipe?.deleted_at) throw new LibraryError("recipe-deleted", "this recipe is deleted; restore it first", { recipe_id: recipeId });
+      return { row, head: recipe?.head ?? null };
+    });
   return {
     async save(revision: Revision, options = {}): Promise<SaveResult> {
       const document = writeNative(revision);
@@ -93,7 +101,7 @@ export function createLibrary(store: LibraryStore): RecipeRepository {
       return rows.map(summary);
     },
 
-    async saveDraft(draft: Draft, replaces: number | null): Promise<{ readonly sequence: number }> {
+    async saveDraft(draft: Draft, replaces: number | null): Promise<{ readonly sequence: number; readonly head: string | null }> {
       const row = draftRow(draft);
       return store.transaction(async (tx) => {
         const prior = await tx.getDraft(row.recipe_id);
@@ -109,19 +117,21 @@ export function createLibrary(store: LibraryStore): RecipeRepository {
           const base = await tx.getRevision(row.base_revision);
           if (!base || base.recipe_id !== row.recipe_id) throw new LibraryError("not-found", "the draft's base revision isn't in this recipe", { base_revision: row.base_revision });
         }
-        return { sequence: await tx.putDraft(row) };
+        return { sequence: await tx.putDraft(row), head: recipe?.head ?? null };
       });
     },
 
     async openDraft(recipeId: string): Promise<StoredDraft | undefined> {
-      const found = await store.transaction(async (tx) => {
-        const row = await tx.getDraft(recipeId);
-        if (!row) return undefined;
-        const recipe = await tx.getRecipe(recipeId);
-        if (recipe?.deleted_at) throw new LibraryError("recipe-deleted", "this recipe is deleted; restore it first", { recipe_id: recipeId });
-        return { row, head: recipe?.head ?? null };
-      });
+      const found = await findDraft(recipeId);
       return found && readDraft(found.row, found.head);
+    },
+
+    async openDraftContent(recipeId: string): Promise<DraftContent | undefined> {
+      const found = await findDraft(recipeId);
+      if (!found) return undefined;
+      // The same checks as a whole draft, with an empty history in place of the stored one.
+      const { recipe_id, base_revision, schema_version, content, updated_at, sequence, head } = readDraft({ ...found.row, history_start: found.row.content, history: "[]", applied: 0 }, found.head);
+      return { recipe_id, base_revision, schema_version, content, updated_at, sequence, head };
     },
 
     async drafts(): Promise<DraftSummary[]> {
