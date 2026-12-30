@@ -165,8 +165,10 @@ it from the UI (React, D-010). `newRecipe(host, beverage, name)` and
     change; `openCurrent()` relies on the copy only once it is known to be stored.
 - **Discard** drops the unsaved work and goes to the recipe's *current* revision,
   or, for a never-saved recipe, back to where it began. If it fails, the work stays.
-  Work that would be lost needs `discardUnsaved`, here and on a recovery offer
-  (`unsaved-work` otherwise); a clean session doesn't (owner, 2026-12-29).
+  `undoDiscard()` brings the work back, with its undo history and base, until the
+  next change or close; it is held in memory only. A recovery offer has no
+  session to undo in, so discarding there needs `discardUnsaved`
+  (`unsaved-work` otherwise).
 - **Closing.** `close()` writes pending work, then ends the session: no timer,
   running write, or later call writes anything more. If the work can't be
   stored the session stays open (`unsaved-work`); `abandon` ends it anyway. There
@@ -205,7 +207,7 @@ each one. Both run on every pull request.
 
 What an interface does with all this: [SESSION_LIFECYCLE.md](SESSION_LIFECYCLE.md).
 
-Not yet: "Undo discard" (UI_DESIGN §3.2), rebasing a stale draft, the upgrade
+Not yet: rebasing a stale draft, the upgrade
 confirmation dialog, and any UI.
 
 ## Stores

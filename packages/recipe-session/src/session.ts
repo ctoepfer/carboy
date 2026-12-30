@@ -115,10 +115,9 @@ export type OpenCurrentOutcome =
   /** Another writer left a draft of this recipe. Nothing changed; close this session and open the recipe to see it. */
   | { readonly status: "draft-found" };
 
-export type DiscardOutcome =
-  | { readonly status: "discarded" }
-  /** There is unsaved work and nobody said to drop it. Nothing changed; ask the user, then pass `discardUnsaved`. */
-  | { readonly status: "unsaved-work" };
+export interface DiscardOutcome {
+  readonly status: "discarded";
+}
 
 export interface CopyResult {
   readonly status: "copied";
@@ -168,12 +167,20 @@ export interface RecipeSession {
    */
   save(options?: { readonly confirmUpgrade?: string }): Promise<SaveResult | { readonly status: "unchanged" } | UpgradeRequired>;
   /**
-   * Drop the unsaved changes and the draft, and clear undo. Back to the
-   * recipe's current revision; a never-saved recipe goes back to where its
-   * session began. Unsaved work that hasn't been kept as a copy stops it
-   * (`unsaved-work`) unless `discardUnsaved` says the user agreed to lose it.
+   * Drop the unsaved changes and the draft, at once. Back to the recipe's
+   * current revision; a never-saved recipe goes back to where its session
+   * began. undoDiscard() brings the work back.
    */
-  discard(options?: { readonly discardUnsaved?: boolean }): Promise<DiscardOutcome>;
+  discard(): Promise<DiscardOutcome>;
+  /**
+   * Bring back the work the last discard() or openCurrent() dropped, with its
+   * undo history and the revision it started from, and store it as a draft
+   * again (`saveStatus` says how that goes). False, and nothing changed, when
+   * `canUndoDiscard` is false or an operation is running.
+   */
+  undoDiscard(): boolean;
+  /** Whether dropped work can be brought back: until the recipe is changed again or the session closes. It is held in memory only. */
+  readonly canUndoDiscard: boolean;
   /**
    * Leave a stale session for the recipe's current revision. Unsaved work that
    * hasn't been kept as a copy stops it (`unsaved-work`) unless
@@ -222,7 +229,7 @@ export type OpenResult =
        * was never saved, so there is nothing to open. Without `discardUnsaved`
        * nothing changes, and the offer can still be answered.
        */
-      discard(options?: { readonly discardUnsaved?: boolean }): Promise<OpenResult | DiscardOutcome>;
+      discard(options?: { readonly discardUnsaved?: boolean }): Promise<OpenResult | DiscardOutcome | { readonly status: "unsaved-work" }>;
       /**
        * The draft as the text of a backup file, exactly as stored, readable or
        * not (DRAFT_BACKUP.md). Changes nothing and doesn't use up the offer.
@@ -512,6 +519,9 @@ function session(host: SessionHost, init: Start): RecipeSession {
   /** The last copy made or attempted, so asking again never makes two. */
   let copy: { readonly revision: Revision; readonly of: Content; readonly name: string; readonly done: boolean } | undefined;
 
+  /** Work that was dropped and can still be brought back. */
+  let dropped: { readonly base: Base; readonly history: UndoHistory } | undefined;
+
   const notify = () => notifyObserver(host.onChange && (() => host.onChange!(self)), host.onObserverError);
   const autosave = createAutosave(library, {
     sequence: init.sequence,
@@ -554,6 +564,7 @@ function session(host: SessionHost, init: Start): RecipeSession {
   };
   const changed = (kind: "typing" | "discrete") => {
     edited = true;
+    dropped = undefined; // bringing it back now would drop this change
     if (atBase()) autosave.cleared(recipeId, kind); // nothing to recover; undo and redo stay in this session
     else autosave.changed(draftNow(), kind);
     notify();
@@ -588,6 +599,7 @@ function session(host: SessionHost, init: Start): RecipeSession {
     if (autosave.status === "unknown") throw new LibraryError("outcome-unknown", "an earlier write may or may not have happened, and storage can't be read to find out", { recipe_id: recipeId, cause: String(autosave.error) });
   };
   const reset = (to: Base) => {
+    if (hasUnsavedWork()) dropped = { base, history };
     base = to;
     history = createUndoHistory({ start: to.kind === "saved" ? to.content : init.began, entries: [], applied: 0 });
     edited = false;
@@ -614,6 +626,7 @@ function session(host: SessionHost, init: Start): RecipeSession {
   };
   const markClosed = () => {
     phase = "closed";
+    dropped = undefined;
     autosave.close();
     const slot = slotOf(library, recipeId);
     if (slot.live === self) delete slot.live;
@@ -686,6 +699,19 @@ function session(host: SessionHost, init: Start): RecipeSession {
       changed("discrete");
       return true;
     },
+    get canUndoDiscard() {
+      return dropped !== undefined;
+    },
+    undoDiscard() {
+      if (phase !== "open" || !dropped) return false;
+      const was = dropped;
+      // The recipe may have been found saved elsewhere since: then the work is stale, as it would have been.
+      base = was.base.kind === "saved" && base.kind === "saved" ? { ...was.base, head: base.head } : was.base;
+      history = was.history;
+      history.seal(); // typing now is a new undo step
+      changed("discrete");
+      return true;
+    },
     flush: () => autosave.flush(),
     retry: () => autosave.retry(),
     save: (options = {}) =>
@@ -717,10 +743,9 @@ function session(host: SessionHost, init: Start): RecipeSession {
           throw e;
         }
       }),
-    discard: (options = {}) =>
+    discard: () =>
       during("discarding", async () => {
         await settleUnknown();
-        if ((await wouldLose()) && options.discardUnsaved !== true) return { status: "unsaved-work" };
         const to = isStale() ? await currentRevision(library, recipeId) : base;
         if (!(await release())) throw new LibraryError("stale-draft", "another writer has a draft of this recipe, so it wasn't removed; the unsaved work here is kept", { recipe_id: recipeId });
         reset(to);

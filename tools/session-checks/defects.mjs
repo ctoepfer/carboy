@@ -27,6 +27,7 @@ const T = {
   sqlite: "recipe-library/test/sqlite-faults.test.mjs",
   integrity: "recipe-session/test/integrity.test.mjs",
   interleavings: "recipe-session/test/interleavings.test.mjs",
+  undoDiscard: "recipe-session/test/undo-discard.test.mjs",
   onDisk: "recipe-session/test/sqlite.test.mjs",
   savable: "editor-commands/test/savable.test.mjs",
 };
@@ -57,7 +58,14 @@ const defects = [
   ["opening the current revision drops unsaved work unasked", SESSION, "if ((await wouldLose()) && options.discardUnsaved !== true)\n                return { status: \"unsaved-work\" };\n            const to = await currentRevision(library, recipeId);", "const to = await currentRevision(library, recipeId);", [T.interleavings, T.integrity]],
   ["a deleted copy still counts as kept", SESSION, "library.open(recipe_id, revision_id).then(() => false, () => true)", "false", [T.integrity]],
   ["work kept after an uncertain discard isn't stored", STATE, "s.next ?? keptBy(s.operation)", "s.next", [T.interleavings, T.integrity]],
-  ["discard drops unsaved work unasked", SESSION, "if ((await wouldLose()) && options.discardUnsaved !== true)\n                return { status: \"unsaved-work\" };\n            const to = isStale()", "const to = isStale()", [T.integrity]],
+  ["a discard keeps nothing to undo", SESSION, "if (hasUnsavedWork())\n            dropped = { base, history };", "", [T.undoDiscard]],
+  ["discarding nothing replaces the work that can be brought back", SESSION, "if (hasUnsavedWork())\n            dropped = { base, history };", "dropped = { base, history };", [T.undoDiscard]],
+  ["undoing a discard after a new edit drops that edit", SESSION, "dropped = undefined; // bringing it back now would drop this change", "", [T.undoDiscard, T.interleavings]],
+  ["work brought back isn't stored", SESSION, "history.seal(); // typing now is a new undo step\n            changed(\"discrete\");", "history.seal();\n            edited = true;\n            dropped = undefined;", [T.undoDiscard, T.interleavings]],
+  ["work brought back forgets which revision it started from", SESSION, "{ ...was.base, head: base.head } : was.base", "base : was.base", [T.undoDiscard]],
+  ["work brought back to a stale recipe looks current", SESSION, "{ ...was.base, head: base.head }", "was.base", [T.undoDiscard]],
+  ["typing after an undone discard joins the step before it", SESSION, "history.seal(); // typing now is a new undo step", "", [T.undoDiscard]],
+  ["dropped work can be brought back while an operation runs", SESSION, "if (phase !== \"open\" || !dropped)", "if (!dropped)", [T.undoDiscard]],
   ["declining a found draft doesn't ask", SESSION, "if (options.discardUnsaved !== true)\n                return { status: \"unsaved-work\" };\n            return answer(", "return answer(", [T.integrity]],
   ["a copy asked for after more editing is the old one", SESSION, "!copy || copy.name !== name || !same(copy.of, of)", "!copy || copy.name !== name", [T.integrity]],
   ["a save refused as stale leaves the session looking current", SESSION, "if (typeof head === \"string\" && base.kind === \"saved\")", "if (false)", [T.integrity]],
@@ -78,7 +86,7 @@ const defects = [
   ["a failed ROLLBACK is never run again", SQLITE, "if (unsettled)", "if (false)", [T.sqlite]],
   ["a commit made after the backup is missing from it", SQLITE, "(await pragma(\"data_version\")) !== seen", "false", [T.sqlite]],
   ["an edit that can't be saved is accepted", APPLY, "...unsavableContentIssues(work, \"\"),", "", [T.savable]],
-  ["typing after a save joins the step before it", SESSION, "history.seal();", "", [T.integrity]],
+  ["typing after a save joins the step before it", SESSION, "history.seal(); // undo can", "// undo can", [T.integrity]],
 ];
 
 const only = process.argv[2] ?? "";

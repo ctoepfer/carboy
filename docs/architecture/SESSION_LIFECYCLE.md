@@ -34,13 +34,15 @@ A session starts `open`. One operation runs at a time.
 |---|---|---|---|
 | `open` | `save()` | `saving` | `open`, whatever the result |
 | `open` | `discard()`, `openCurrent()` | `discarding` | `open`, with the work kept if it wasn't agreed to drop it |
+| `open` | `undoDiscard()` | | `open`: takes effect at once, like an edit |
 | `open` | `keepAsCopy()` | `copying` | `open` |
 | `open` | `close()` | `closing` | `closed`; or `open` if work can't be stored |
 | any | `close({ abandon: true })` | | `closed` at once |
 | `closed` | anything | | Stays `closed`. Open the recipe again |
 
 - Unless the phase is `open`, `edit()` returns `busy` or `closed` and changes
-  nothing, and `undo()` and `redo()` return false. Disable editing or keep the
+  nothing, and `undo()`, `redo()` and `undoDiscard()` return false. Disable
+  editing or keep the
   keystroke; never assume it was applied.
 - Starting a second operation rejects with `session-busy`. `close()` is the
   exception: it waits for the running one.
@@ -83,7 +85,8 @@ copy of the work.
 | other `unreadable` | *Leave it*, *Save a copy of the draft…*, or *Discard* |
 | `stale` as well | Say the recipe was saved elsewhere since; after continuing, see §5 |
 
-A draft is unsaved work, so `discard()` on an offer returns `unsaved-work` until
+A draft is unsaved work, and discarding it here can't be undone, so `discard()`
+on an offer returns `unsaved-work` until
 the user has agreed (`discardUnsaved: true`); asking doesn't use up the offer. It
 gives `discarded` for a recipe never saved: there is nothing left to open. A failed answer can be tried again; a used one rejects with
 `offer-answered`.
@@ -122,13 +125,24 @@ whatever was stored is offered at the next start (`recoverable(library)`).
 - `discard()` drops the work and goes to the current revision, not to the one
   the session started from.
 
-**Discarding asks first** (owner, 2026-12-29), until *Undo discard* exists.
-`discard()` returns `unsaved-work` and changes nothing while there is work that
-isn't saved or in a copy that is still in the library. Ask, then call
-`discard({ discardUnsaved: true })`. With nothing to lose it returns `discarded`
-at once, so don't ask for a clean session. If it rejects with
-`outcome-unknown`, the work is still on screen and is stored again as soon as
-storage answers; discarding again finishes it.
+**Discarding is immediate and can be undone** (UI_DESIGN §3.2). Don't ask
+first: call `discard()`, then offer *Undo discard* in the status message while
+`canUndoDiscard` is true.
+
+- `undoDiscard()` brings back the work, its undo and redo steps, and the
+  revision it started from, and stores it as a draft again. Like an edit, it
+  returns at once, and `saveStatus` says how storing goes. If the recipe was saved
+  elsewhere meanwhile the work comes back stale, never over the newer revision;
+  if another writer has left a draft, that one stays and this is a `conflict`.
+- The offer ends with the next edit, or when the session closes. The dropped
+  work is **held in memory only**, so after leaving the recipe or a crash it is
+  gone. Take the message away when `canUndoDiscard` turns false.
+- It also brings back what `openCurrent({ discardUnsaved: true })` dropped.
+- If `discard()` rejects, the work is still on screen. After `outcome-unknown`
+  it is stored again as soon as storage answers; discarding again finishes it.
+
+Two cases still ask first: *Open current* with work that isn't in a copy, and
+discarding a found draft (§4), which has no session to undo it in.
 
 ## 6. What the host supplies
 
