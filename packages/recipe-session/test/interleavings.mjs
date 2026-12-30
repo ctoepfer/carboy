@@ -49,7 +49,8 @@ async function world(fault) {
     await session.flush();
     open = false;
     w.down = true;
-    start(w, fault === "unreadable" ? session.save() : session.discard({ discardUnsaved: true }));
+    if (fault === "unreadable") start(w, session.save());
+    else drop(w, session.discard());
     await turn();
   }
   open = false;
@@ -57,6 +58,11 @@ async function world(fault) {
 }
 const ready = (w) => w.session.phase === "open";
 const start = (w, p) => void p.catch((e) => { if (e.name !== "LibraryError" && !/not written|reply lost|can't read/.test(e.message)) w.errors.push(e); });
+/** Runs what drops the work on screen, and remembers that work. */
+const drop = (w, p) => {
+  const work = w.session.hasUnsavedWork ? w.session.content.name : undefined;
+  start(w, p.then((r) => { if (r.status !== "unsaved-work" && r.status !== "draft-found" && work !== undefined) w.dropped = work; return r; }));
+};
 const saveElsewhere = async (w) => {
   const r = (await w.real.open(w.id)).revision;
   await w.real.save(createRevision({ schema_version: r.envelope.schema_version, recipe_id: w.id, revision_id: `0192f3a0-0000-7000-8000-${String(800_000 + ++w.n)}`.replace(/(\d+)$/, (d) => d.padStart(12, "0")), parents: [r.envelope.revision_id], created_at: "2026-12-28T13:00:00.000Z", origin: "user_edit" }, { ...r.content, name: `x${w.n}` }));
@@ -67,13 +73,17 @@ const actions = (fault) => ({
   undo: [(w) => ready(w) && w.session.canUndo, (w) => w.session.undo()],
   timer: [(w) => w.typed, (w) => { w.typed = false; w.h.advance(750); }],
   save: [(w) => ready(w) && w.session.state === "unsaved", (w) => start(w, w.session.save())],
-  discard: [ready, (w) => start(w, w.session.discard({ discardUnsaved: true }))],
+  discard: [ready, (w) => drop(w, w.session.discard())],
+  "undo discard": [(w) => ready(w) && w.session.canUndoDiscard, (w) => {
+    if (!w.session.undoDiscard() || w.session.content.name !== w.dropped) w.errors.push(new Error(`undoing the discard shows ${w.session.content.name}, not ${w.dropped}`));
+    if (w.session.canUndoDiscard) w.errors.push(new Error("a discard can be undone twice"));
+  }],
   copy: [(w) => ready(w) && w.session.hasUnsavedWork, (w) => start(w, w.session.keepAsCopy())],
   // Without permission to drop anything: what was on screen must be saved somewhere.
   current: [ready, (w) => {
     const s = w.session;
     const work = s.hasUnsavedWork ? s.content.name : undefined;
-    start(w, s.openCurrent().then((r) => { if (r.status === "opened" && work !== undefined) w.left.push(work); }));
+    drop(w, s.openCurrent().then((r) => { if (r.status === "opened" && work !== undefined) w.left.push(work); return r; }));
   }],
   // Leave and come back without waiting: the new session replaces the old one.
   reopen: [(w) => w.asked === 0, (w) => {
